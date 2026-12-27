@@ -9,6 +9,7 @@ A tile app for Volvo Sensus head units (IHU): Windows CE 7 on ARM, Qt 5.1.0, 768
 - `host/`: the program's side, if any: `page.def` names the page's signals and the function for each; `*.c` and `*.cpp` have those functions and the moments of `kit/host/tile.h` (`on_start`, `on_beat`, ...).
 - `app.conf`: name, ID and version, for the manifest and the program.
 - `tests/run.py`: the program in the simulator and the page in the PC's Qt, with `kit/sim/ihu_app.py`.
+- `site/page.json`: the texts and pictures of the landing page, which `kit/tools/ihu-site.py` makes with `app.conf` and GitHub serves on each push to `main` (`.github/workflows/pages.yml`). `make site` makes it in `build/site`. Keep it true to the README: what it does, and what has run in a car.
 - `src/`: the Rust side, which does all that touches files in a second thread; the comment at the top of `src/lib.rs` has what it and the page say to each other. `src/lib.rs` takes `kit/rust/unit.rs` by its path, so `kit/` must be there even with `KIT=`.
 - `host/glue.c`: between the kit's `tile.cpp` and the Rust side.
 - **Only `\\UH*` and its own folder may ever be changed**: `Rules` in `src/files.rs` decides that, and the tests `where_things_may_change` and `nothing_of_the_unit_is_touched` must stay.

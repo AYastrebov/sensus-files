@@ -2,6 +2,8 @@
 
 A file manager for Volvo Sensus head units (IHU). **Beta: it has run in a PC simulator only, not in a car.**
 
+**[A short tour is on its page](https://ayastrebov.github.io/sensus-files/).**
+
 > [!CAUTION]
 > Unofficial software can permanently damage a head unit. You use this at your own risk, and only while parked.
 

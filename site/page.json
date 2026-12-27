@@ -1,0 +1,31 @@
+{
+  "tint": "#ffd9a8", "ink": "#3a1d00", "accent": "#a34a00",
+  "headline": "A file manager for your Volvo's Sensus screen",
+  "lead": "See what is on a USB stick and on the head unit, look at pictures and texts, and copy between them. It changes only USB sticks and its own folder.",
+  "hero": {"image": "images/files-places.png", "alt": "Places: a USB stick, My files and the unit's volumes, each with its free space"},
+  "does": [
+    "Shows USB sticks and the folders of the unit, with sizes, dates and free space.",
+    "Shows pictures (JPEG and PNG) and the first 64 KB of texts.",
+    "Copies from anywhere to a USB stick, or to **My files**, a folder of its own on the unit's hard disk.",
+    "Copies whole folders, chosen volumes or everything it can read to a stick, and writes a list of the unit's whole folder tree there. That part is by Lucas Sacramento.",
+    "Moves, deletes and makes folders **only on USB sticks and in My files**. Everything else is view only: the program refuses it, whatever the page asks."
+  ],
+  "know": [
+    "**No car has run it yet.** It has run in a PC simulator only. For a first try, use a stick whose files you have elsewhere too.",
+    "Nothing is overwritten: a second `Trip.txt` becomes `Trip (2).txt`.",
+    "A copy of everything has private data in it, such as what the navigation and the phone book keep. The app asks first.",
+    "Leave the stick in while it copies. If the unit goes off in the middle, a file `NAME.ihupart` is left: delete it.",
+    "Updates keep **My files**, but removing the app may delete it.",
+    "It does not go online. Its log has numbers only, never the name of a file."
+  ],
+  "shots": [
+    {"image": "images/files-stick.png", "alt": "Folders and files on a USB stick, with sizes and dates", "caption": "A USB stick"},
+    {"image": "images/files-chosen.png", "alt": "Two rows chosen, with buttons to copy, move and delete", "caption": "Copy, move, delete"},
+    {"image": "images/files-picture.png", "alt": "A photo shown in full screen", "caption": "A picture"},
+    {"image": "images/files-usb.png", "alt": "A folder of the unit with two rows chosen and the button Copy to USB", "caption": "From the unit to a stick"},
+    {"image": "images/files-root.png", "alt": "The question before everything is copied to a stick, with a warning about private data", "caption": "It asks before a copy of everything"},
+    {"image": "images/files-tile.png", "alt": "The open tile on the home screen with the places", "caption": "The open tile"}
+  ],
+  "car": {"3.2": "No report yet", "3.0 and 3.1": "No report yet"},
+  "licence": "MIT"
+}
