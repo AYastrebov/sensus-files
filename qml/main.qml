@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Files. The unit has Qt 5.1: QtQuick 2.0 and ES5 JavaScript only.
-// The window covers the whole screen and is see-through; host/host.cpp says which part of it is ours.
+// The window covers the whole screen and is see-through; the kit's host/tile.cpp says which part of it is ours.
 // This page asks and shows. What may be changed is decided by src/files.rs, whatever is asked here.
 import QtQuick 2.0
 

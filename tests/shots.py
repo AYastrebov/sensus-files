@@ -17,7 +17,8 @@ from PySide6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QPai
 from PySide6.QtQuick import QQuickView
 
 pkg, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-SIM = Path(__file__).resolve().parents[3] / 'sim/ihu-tile-sim.py'
+KIT = Path(os.environ.get('KIT') or Path(__file__).resolve().parents[1] / 'kit')
+SIM = KIT / 'sim/ihu-tile-sim.py'
 shutil.rmtree(out, ignore_errors=True)
 root = out / 'root'
 stick = root / 'UH10'

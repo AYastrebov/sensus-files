@@ -14,7 +14,7 @@
 extern crate alloc;
 mod ce;
 #[allow(dead_code)] mod files;
-#[path = "../../slint-showcase/src/unit.rs"] #[allow(dead_code)] mod unit;
+#[path = "../kit/rust/unit.rs"] #[allow(dead_code)] mod unit;
 
 use alloc::{format, vec::Vec};
 use core::{alloc::{GlobalAlloc, Layout}, cell::RefCell, mem::take, sync::atomic::{AtomicBool, AtomicU32, Ordering::{Acquire, Relaxed, Release}}};

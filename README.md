@@ -7,11 +7,11 @@ A file manager for Volvo Sensus head units (IHU). **Beta: it has run in a PC sim
 
 | Places | A USB stick | Copy, move, delete |
 |---|---|---|
-| ![Places](https://github.com/AYastrebov/sensus-slint/raw/main/images/files-places.png) | ![A USB stick](https://github.com/AYastrebov/sensus-slint/raw/main/images/files-stick.png) | ![Chosen files](https://github.com/AYastrebov/sensus-slint/raw/main/images/files-chosen.png) |
+| ![Places](images/files-places.png) | ![A USB stick](images/files-stick.png) | ![Chosen files](images/files-chosen.png) |
 
 | A picture | Copying | Open tile |
 |---|---|---|
-| ![A picture](https://github.com/AYastrebov/sensus-slint/raw/main/images/files-picture.png) | ![Copying](https://github.com/AYastrebov/sensus-slint/raw/main/images/files-copy.png) | ![Open tile](https://github.com/AYastrebov/sensus-slint/raw/main/images/files-tile.png) |
+| ![A picture](images/files-picture.png) | ![Copying](images/files-copy.png) | ![Open tile](images/files-tile.png) |
 
 All from the PC simulator, with made-up files.
 
@@ -38,8 +38,7 @@ the copy has its full size. On the hard disk 200 MB are always left free for the
 There is no renaming, no search, and no turning of photos by what the camera noted: there is a button for that. Pictures over 64 megapixels (12 for PNG and progressive JPEG) are not shown, since the unit's memory is small.
 **My files** is `data\files` in the app's folder: updates keep it, but removing the app may delete it.
 
-`qml/` is the page, `src/` the Rust side that does all with the disk in a second thread, `host/host.cpp` the program between them and the unit. The comment at the top of `src/lib.rs` has what they say to each other. Some files are shared with
-`../slint-showcase`. The log, in `\HDD3\homebrew\logs\Files` and on a USB stick as `Files.log`, has numbers only, never the name of a file.
+`qml/` is the page, `src/` the Rust side that does all with the disk in a second thread, and the kit's `kit/host/tile.cpp` the program between them and the unit. The comment at the top of `src/lib.rs` has what they say to each other. The log, in `\HDD3\homebrew\logs\Files` and on a USB stick as `Files.log`, has numbers only, never the name of a file.
 
 ## Install
 
@@ -48,10 +47,10 @@ Read [what to know first](https://github.com/AYastrebov/sensus-apps#readme). For
 
 ## Building
 
-On Linux, with clang, lld, llvm, make, rustup, Python 3 and uv:
+On Linux, with clang, lld, llvm, make, rustup, Python 3 and uv. The view program, the build and the simulator are [sensus-kit](https://github.com/AYastrebov/sensus-kit), pinned in `kit/`:
 
 ```sh
-make -C ../../OpenIHU/sdk libs     # once
+git clone --recursive https://github.com/AYastrebov/sensus-files
 make                               # build/pkg, the package
 make test                          # 12 PASS lines, about a minute; ONLY="page logic" for some
 make dist                          # the package as a zip

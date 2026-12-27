@@ -1,0 +1,2 @@
+# What main.qml tells the program: a signal of its root, and the function that it calls (kit/tools/ihu-slots.py)
+asked(QString)   app_ask      # src/lib.rs
