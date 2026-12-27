@@ -59,8 +59,10 @@ There is no renaming, no search, and no turning of photos by what the camera not
 
 ## Install
 
-With [Homebrew](https://github.com/aaayd/SPAppstore) on the unit: **Repositories**, **Add repository**, type `AYastrebov/sensus-apps`, **Add**, then the **Branch** button under it and `beta`. Then **Apps**, **Files**, **Install**. It is listed for the IHU 3.2.
-Read [what to know first](https://github.com/AYastrebov/sensus-apps#readme). For a first try use a stick whose files you have elsewhere too.
+With [Homebrew](https://github.com/aaayd/SPAppstore) on the unit: **Repositories**, **Add repository**, type `AYastrebov/sensus-apps`, **Add**. Then **Apps**, **Files**, **Install**, while parked. It is listed for the IHU 3.2.
+For a first try use a stick whose files you have elsewhere too.
+The package of each version is also on the [releases](../../releases) page, as the zip that Homebrew takes; there is no file for a USB stick. [What changed in each version](CHANGELOG.md).
+Read [what to know first](https://github.com/AYastrebov/sensus-apps#readme), above all with an IHU 3.0 or 3.1.
 
 ## Building
 
