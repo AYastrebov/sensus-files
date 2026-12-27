@@ -2,6 +2,15 @@
 
 Each version says what it was tried on: a car with its IHU version, or the simulator only.
 
+## Not released
+
+Simulator only.
+
+- Whole folders, chosen volumes and all that the app can read go to a USB stick (**Folder to USB**, **Copy to USB** in Places, **Copy root**), and **Tree to USB** writes a list of the unit's whole folder tree, `Files-tree.jsonl`.
+  By Lucas Sacramento, from the versions 0.1.1 and 0.1.4 of [his fork](https://github.com/sakramentas/sensus-apps/tree/files-replace). Changed here: folders more than 64 deep are left out and counted, as everywhere else in the app;
+  the list does not go into links to other places; a file that the stick refuses is left out and the copy goes on, unless the stick is full or gone.
+- With a stick chosen for a copy, a refresh of the places no longer closes the question when the sticks are the same.
+
 ## 0.1.1-beta, 2026-12-27
 
 Simulator only.

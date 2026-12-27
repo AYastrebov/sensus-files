@@ -12,6 +12,7 @@ A tile app for Volvo Sensus head units (IHU): Windows CE 7 on ARM, Qt 5.1.0, 768
 - `src/`: the Rust side, which does all that touches files in a second thread; the comment at the top of `src/lib.rs` has what it and the page say to each other. `src/lib.rs` takes `kit/rust/unit.rs` by its path, so `kit/` must be there even with `KIT=`.
 - `host/glue.c`: between the kit's `tile.cpp` and the Rust side.
 - **Only `\\UH*` and its own folder may ever be changed**: `Rules` in `src/files.rs` decides that, and the tests `where_things_may_change` and `nothing_of_the_unit_is_touched` must stay.
+- Copies to a stick of whole folders, volumes and the root (`What::Usb`) and the list of the tree (`src/inventory.rs`, `What::Tree`) write to a stick's top only. They leave out what is more than `DEEPEST` deep and what is a link (0x400), and go on after a file that fails unless the stick is full or gone: the tests `usb_*`, `inventory_*` and `a_link_to_another_place_is_not_entered` must stay. They came from Lucas Sacramento's fork (`sakramentas/sensus-apps`); its paste into the unit's own folders (0.1.6 there) breaks the rule above and is not taken.
 - GIF and BMP are never given to Qt: its readers in 5.1.0 have known faults. The test in `tests/files.rs` must stay.
 - `make shots` makes the pictures of the README: copy `build/shots/*.png` to `images/`.
 - `kit/`: never edit it here. Change the kit in its own repository, then move the pin: `git -C kit fetch && git -C kit checkout <commit> && git add kit`.

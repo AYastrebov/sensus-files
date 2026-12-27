@@ -6,6 +6,8 @@
 //!   open PATH                    -> {"is":"open","path","kind":"picture|text|other", ...} or "error"
 //!   folder PATH                  -> a list with "made", the new folder's name
 //!   copy|move TO ITEM...         -> {"is":"job","what","files","of","permille"} now and then, with "end":true the last
+//!   tree STICK                   -> a job with file/folder counts and the final inventory path
+//!   usb STICK ITEM...            -> copy straight to an attached USB root
 //!   delete ITEM...               -> the same
 //!   stop
 //!
@@ -83,10 +85,15 @@ fn app<T>(f: impl FnOnce(&mut App) -> T) -> T { f(&mut APP.0.borrow_mut()) }
 static OF: AtomicU32 = AtomicU32::new(0);
 static FILES: AtomicU32 = AtomicU32::new(0);
 static WORKING: AtomicBool = AtomicBool::new(false);
-struct Eye<'a>(&'a Line);
+struct Eye<'a>(&'a Line, What);
 impl Watch for Eye<'_> {
     fn stopped(&self) -> bool { self.0.stopped() }
-    fn progress(&self, files: u32, of: u32, permille: u32) { FILES.store(files, Relaxed); OF.store(of, Relaxed); self.0.progress(permille + 1) }
+    fn progress(&self, files: u32, of: u32, permille: u32) {
+        FILES.store(files, Relaxed);
+        OF.store(of, Relaxed);
+        // No total for an inventory. Wake the page as the counts change.
+        self.0.progress(if self.1 == What::Tree || (self.1 == What::Usb && of == 0) { files + of + 1 } else { permille + 1 })
+    }
 }
 
 /// own: the folder for the user's files on the unit
@@ -133,7 +140,11 @@ fn reply(j: Json) {
 
 fn ask(f: Vec<Wide>) {
     let is = |s: &str| f[0] == wide(s);
-    let what = if is("copy") { What::Copy } else if is("move") { What::Move } else if is("delete") { What::Delete } else if is("stop") {
+    if is("tree") {
+        if f.len() != 2 { return ended(What::Tree, &files::Report { error: files::PROTECTED, ..Default::default() }) }
+        return start(What::Tree, Vec::new(), f[1].clone());
+    }
+    let what = if is("usb") { What::Usb } else if is("copy") { What::Copy } else if is("move") { What::Move } else if is("delete") { What::Delete } else if is("stop") {
         return app(|a| if let Some(j) = &a.job { j.stop() });
     } else { return look(f) };
     let skip = if what == What::Delete { 1 } else { 2 };
@@ -174,7 +185,7 @@ fn see(d: &Ce, rules: &Rules, f: &[Wide]) -> Json {
     j.raw(",\"rows\":[");
     for (i, e) in rows.iter().enumerate() {
         if i > 0 { j.raw(","); }
-        j.raw("[").text(&e.name).raw(&format!(",{},{},\"{}\",{}]", e.dir as u8, e.size, files::date(d.local(e.time)), e.hidden as u8));
+        j.raw("[").text(&e.name).raw(&format!(",{},{},\"{}\",{}]", e.dir as u8, e.size, files::date(d.local(e.time)), ((e.attributes & 2) != 0) as u8));
     }
     j.raw("]}");
     j
@@ -222,12 +233,12 @@ fn places(d: &Ce, rules: &Rules) -> Json {
 
 /* ---- working ---- */
 
-fn name(what: What) -> &'static str { match what { What::Copy => "copy", What::Move => "move", What::Delete => "delete" } }
+fn name(what: What) -> &'static str { match what { What::Copy => "copy", What::Move => "move", What::Delete => "delete", What::Tree => "tree", What::Usb => "usb" } }
 
 fn ended(what: What, r: &files::Report) {
     let mut j = Json::default();
     j.raw(&format!("{{\"is\":\"job\",\"end\":true,\"what\":\"{}\",\"files\":{},\"items\":{},\"skipped\":{},\"error\":{},\"stopped\":{},\"first\":", name(what), r.files, r.items, r.skipped, r.error, r.stopped))
-        .text(&r.first).raw("}");
+        .text(&r.first).raw(&format!(",\"folders\":{},\"needed\":{},\"available\":{},\"output\":", r.folders, r.needed, r.available)).text(&r.output).raw("}");
     reply(j)
 }
 
@@ -237,12 +248,12 @@ fn start(what: What, items: Vec<Wide>, to: Wide) {
     OF.store(0, Relaxed);
     FILES.store(0, Relaxed);
     WORKING.store(true, Relaxed);
-    let task = unit::background(move |line| { let r = files::work(&disk, &Eye(line), &Rules { own }, what, &items, &to); WORKING.store(false, Release); r }, move |n| match n {
+    let task = unit::background(move |line| { let r = files::work(&disk, &Eye(line, what), &Rules { own }, what, &items, &to); WORKING.store(false, Release); r }, move |n| match n {
         News::Progress(p) => {
             let t = unsafe { GetTickCount() };
             if app(|a| t.wrapping_sub(a.told) < 200 || { a.told = t; false }) { return }
             let mut j = Json::default();
-            j.raw(&format!("{{\"is\":\"job\",\"what\":\"{}\",\"files\":{},\"of\":{},\"permille\":{}}}", name(what), FILES.load(Relaxed), OF.load(Relaxed), p.saturating_sub(1)));
+            j.raw(&format!("{{\"is\":\"job\",\"what\":\"{}\",\"files\":{},\"of\":{},\"permille\":{}}}", name(what), FILES.load(Relaxed), OF.load(Relaxed), if what == What::Tree || (what == What::Usb && OF.load(Relaxed) == 0) { 0 } else { p.saturating_sub(1) }));
             reply(j)
         }
         News::Done(r) => {

@@ -13,11 +13,16 @@ A file manager for Volvo Sensus head units (IHU). **Beta: it has run in a PC sim
 |---|---|---|
 | ![A picture](images/files-picture.png) | ![Copying](images/files-copy.png) | ![Open tile](images/files-tile.png) |
 
+| The unit to a stick | The question before it | The list of the tree |
+|---|---|---|
+| ![Copy to USB](images/files-usb.png) | ![Copy root](images/files-root.png) | ![Tree saved](images/files-inventory.png) |
+
 All from the PC simulator, with made-up files.
 
 - Shows USB sticks and the folders of the unit, with sizes, dates and free space.
 - Shows pictures (JPEG and PNG) and the first 64 KB of texts. GIF and BMP are left out: the unit's old Qt reads them with code that has known faults.
 - Copies from anywhere to a USB stick or to **My files**, a folder of its own on the unit's hard disk.
+- Copies whole folders, chosen volumes or everything it can read to a USB stick, and writes a list of the unit's whole folder tree there.
 - Moves, deletes and makes folders **only on USB sticks and in My files**. Everything else is view only: `src/files.rs` refuses it, whatever the page asks.
 
 ## How to use it
@@ -27,6 +32,18 @@ All from the PC simulator, with made-up files.
 3. For a copy or move, open the USB stick or **My files**, go to the folder, and tap **Copy here** or **Move here**.
 
 The unit's internal storage to USB: from any folder. USB to internal storage: into **My files** only.
+
+### Whole folders and the unit's tree to a stick
+
+These write to a USB stick only, never to the unit.
+
+- **Folder to USB**, in an open folder: that folder with all below it. For some of its rows, tap their circles, then **Copy to USB**; a file that is open has the button too.
+- In **Places**, the circles on the right choose whole volumes for **Copy to USB**. **Apps** has **My files** in it, so only one of the two stays chosen.
+- **Copy root**, in **Places**: all that the app can read, with hidden files and empty folders, into a folder `Files-root` on the stick. It asks first. **This has private data in it**, such as what the navigation and the phone book keep, and can take long.
+- **Tree to USB**, in **Places**: a list of every folder and file with size, dates and attributes, and nothing of their contents, as `Files-tree.jsonl` at the top of the stick. The names alone can be private.
+
+With two sticks the app asks which one. What is left out is counted and said at the end: files that cannot be read, that change while they are copied or that the stick refuses, links to other places, and folders more than 64 deep.
+If you stop, or the stick is full or pulled out, the files that were whole stay, and a root copy keeps the name `Files-root.partial`. Wait for the result before you pull the stick out.
 
 ## Good to know
 

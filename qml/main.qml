@@ -22,6 +22,10 @@ Item {
 
     property string base: "file://"         // in front of a path; the tests have the unit's folders elsewhere
     property var places: []
+    readonly property var sticks: places.filter(function (p) { return p.kind === "usb"; })
+    property var usbRequest: null
+    property int usbIndex: 0
+    property bool rootCopy: false
     property string path: ""                // the open folder, whole; "" shows the places
     property string entry: ""                 // the place through which it was opened: there "back" leaves it
     property var rows: []                   // [name, folder, size, date, hidden]
@@ -47,6 +51,14 @@ Item {
 
     function take(r) {
         if (r.is === "places") {
+            // A job refreshes free space after completion. Keep the picker
+            // open if the mounts have not changed while that reply was in flight.
+            var nextSticks = r.rows.filter(function (p) { return p.kind === "usb"; });
+            if (usbRequest && (nextSticks.length !== sticks.length ||
+                    nextSticks.some(function (s, i) { return s.path !== sticks[i].path; }))) {
+                usbRequest = null;
+                say("USB sticks changed. Choose the destination again.");
+            }
             places = r.rows;
             // the stick has been pulled out
             var stick = volume(path), there = places.some(function (p) { return volume(p.path) === stick; });
@@ -76,7 +88,29 @@ Item {
         } else if (r.is === "job") {
             if (!r.end) { job = r; return; }
             job = null;
-            var done = { copy: "Copied ", move: "Moved ", "delete": "Deleted " }[r.what] + count(r.files, "file");
+            if (r.what === "tree") {
+                if (r.stopped) { say("Stopped. No inventory saved."); return; }
+                notice.title = r.error ? "Tree export failed" : r.skipped ? "Tree saved with gaps" : "System tree saved";
+                notice.body = r.error ? reason(r.error) : r.output + "\n" + count(r.files, "file") + ", " + count(r.folders, "folder")
+                    + (r.skipped ? ". See " + count(r.skipped, "error") + " in the inventory." : ".");
+                notice.visible = true;
+                return;
+            }
+            if (r.what === "usb" && (rootCopy || r.error || r.stopped || r.skipped)) {
+                notice.title = r.error ? "Copy not finished" : r.stopped ? "Copy stopped" : r.skipped ? "Copied with gaps" : "System folders copied";
+                var summary = count(r.files, "file") + ", " + count(r.folders, "folder");
+                notice.body = r.needed > 0
+                    ? "Not enough space. The files need at least " + size(r.needed) + ". " + size(r.available) + " is free. Try fewer folders."
+                    : (r.error ? reason(r.error) + ".\n" : "") + (r.output ? r.output + "\n" : "")
+                      + summary + (r.skipped ? ". Skipped " + count(r.skipped, "item") + ". First skipped: " + r.first : ".");
+                rootCopy = false;
+                if (!r.error && !r.stopped && !r.skipped) choose({});
+                notice.visible = true;
+                return;
+            }
+            var done = { usb: "Copied ", copy: "Copied ", move: "Moved ", "delete": "Deleted " }[r.what] + count(r.files, "file");
+            if (r.what === "usb" && r.output)
+                done = (r.files ? done : "Copied") + " to " + r.output;
             if (r.what === "delete" && !r.files && !r.stopped && !r.error) done = "Deleted";            // empty folders
             if (r.what !== "delete" && carry) {                       // what has arrived is not put there again
                 var rest = carry.items.slice(r.items);
@@ -88,7 +122,9 @@ Item {
                     + (r.skipped ? " " + count(r.skipped, "file") + " stayed where " + (r.skipped === 1 ? "it was: " : "they were, the first is ") + r.first : "");
                 notice.visible = true;
             } else say(r.stopped ? "Stopped. " + done : done);
-            if (path !== "") load();
+            if (r.what === "usb") {
+                if (!r.error && !r.stopped && !r.skipped) choose({});
+            } else if (path !== "") load();
         }
     }
 
@@ -100,7 +136,7 @@ Item {
         if (n === 39 || n === 112) return "There is not enough space";
         if (n === 21 || n === 55 || n === 1110 || n === 1167) return "The stick is gone";
         if (n === 206) return "A path would be too long";
-        if (n === 100001) return "Only USB sticks and My files can be changed";
+        if (n === 100001) return "This location is protected";
         if (n === 100002) return "A folder cannot go into itself";
         if (n === 100003) return "It is there already";
         return "The disk reports error " + n;
@@ -132,11 +168,25 @@ Item {
         picked = ({}); choose(p);
     }
     function pickAll() {
-        var p = {}, all = pickedCount < rows.length;
-        for (var i = 0; all && i < rows.length; i++) p["/" + rows[i][0]] = true;
-        choose(p);
+        var p = {};
+        for (var i = 0; i < rows.length; i++)
+            if (pickable(rows[i])) p["/" + rows[i][0]] = true;
+        choose(Object.keys(p).length === pickedCount ? {} : p);
     }
-    function chosen() { return Object.keys(picked).map(function (n) { return join(path, n.substring(1)); }); }
+    function pickPlace(place) {
+        // My files is already inside Apps. Do not copy it twice.
+        var key = "/" + place.path, next = {};
+        Object.keys(picked).forEach(function (old) {
+            if (old !== key && key.indexOf(old + "\\") !== 0 && old.indexOf(key + "\\") !== 0) next[old] = true;
+        });
+        if (!picked[key]) next[key] = true;
+        choose(next);
+    }
+    function chosen() {
+        return Object.keys(picked).map(function (n) {
+            return path === "" ? n.substring(1) : join(path, n.substring(1));
+        });
+    }
 
     function load() { spots[path] = list.contentY; loading = true; asked("list\n" + path); }
     function go(to) {
@@ -154,13 +204,42 @@ Item {
     }
     function tap(row) {
         if (loading) return;
-        if (pickedCount > 0) pick(row[0]);
+        if (pickedCount > 0) {
+            if (pickable(row)) pick(row[0]);
+        }
         else if (row[1]) go(join(path, row[0]));
         else if (!carry) { opening = join(path, row[0]); loading = true; asked("open\n" + opening); }
     }
     function lift(move) { carry = { move: move, items: chosen(), from: path }; choose({}); }
     function put() { start(carry.move ? "move" : "copy", [path].concat(carry.items)); }
-    function start(what, fields) { if (what === "delete" ? !fields.length : fields.length < 2) return; job = { what: what, files: 0, of: 0, permille: 0 }; asked([what].concat(fields).join("\n")); }
+    function pickable(row) {
+        return !carry && !(path === "\\" && /^(UH[0-9]+|\$device|\$bus)$/i.test(row[0]));
+    }
+    function toUsb(what, items, whole) {
+        if (job || usbRequest || loading || carry) return;
+        if (!sticks.length) {
+            say("Connect a USB stick first");
+            asked("places");
+            return;
+        }
+        usbIndex = 0;
+        usbRequest = { what: what, items: items, whole: !!whole, root: items.length === 1 && items[0] === "\\" };
+        if (sticks.length === 1 && !whole && !usbRequest.root) sendUsb();
+    }
+    function sendUsb() {
+        var request = usbRequest, stick = sticks[usbIndex];
+        usbRequest = null;
+        if (request && stick) {
+            rootCopy = request.root;
+            start(request.what, [stick.path].concat(request.items));
+        }
+    }
+    function start(what, fields) {
+        if (job || fields.length < (what === "delete" || what === "tree" ? 1 : 2)) return;
+        toast.text = "";
+        job = { what: what, files: 0, of: 0, permille: 0 };
+        asked([what].concat(fields).join("\n"));
+    }
 
     Timer { id: hush; interval: 5000; onTriggered: toast.text = "" }
 
@@ -201,7 +280,7 @@ Item {
                 Text {
                     width: parent.width
                     text: root.view ? root.size(root.view.bytes) + (root.view.date ? ", " + root.view.date : "")
-                        : root.path === "" ? "USB sticks and the unit's own folders"
+                        : root.path === "" ? "The unit and USB"
                         : root.space !== "" && root.path === root.entry ? root.space + (root.into ? "" : ", view only") : root.path + (root.into || root.loading ? "" : ", view only")
                     textFormat: Text.PlainText; elide: Text.ElideLeft; color: "#a0a0a0"; font.pixelSize: 22
                 }
@@ -211,6 +290,31 @@ Item {
                 anchors.right: parent.right; anchors.rightMargin: 10
                 y: 8
                 spacing: 10
+                Button {
+                    objectName: "treeUsb"
+                    visible: root.path === "" && !root.carry && root.pickedCount === 0
+                    width: 165; pixels: 23; label: "Tree to USB"; base: "#494039"
+                    onTapped: root.toUsb("tree", [], false)
+                }
+                Button {
+                    objectName: "copyRoot"
+                    visible: root.path === "" && !root.carry && root.pickedCount === 0
+                    width: 148; pixels: 23; label: "Copy root"; base: "#96501f"
+                    onTapped: root.toUsb("usb", ["\\"], true)
+                }
+                Button {
+                    objectName: "copyUsb"
+                    property bool currentFolder: root.view === null && root.pickedCount === 0
+                    visible: !root.carry && (root.path !== "" || root.pickedCount > 0) && !/^UH[0-9]+$/i.test(root.volume(root.path))
+                    live: !root.loading && (!currentFolder || root.error === "")
+                    width: currentFolder ? 230 : 210; base: "#96501f"
+                    label: !currentFolder ? "Copy to USB" : root.path === "\\" ? "Copy root" : "Folder to USB"
+                    onTapped: {
+                        if (currentFolder) root.toUsb("usb", [root.path], true);
+                        else if (root.view) root.toUsb("usb", [root.view.path], false);
+                        else root.toUsb("usb", root.chosen(), root.path === "" || root.path === "\\");
+                    }
+                }
                 Button { objectName: "turn"; width: 84; visible: root.view !== null && root.view.kind === "picture" && root.view.fits; picture: "pics/turn.png"; base: "#303030"; onTapped: root.turned = (root.turned + 90) % 360 }
                 Button { objectName: "newFolder"; width: 84; visible: root.into && !root.view && root.error === ""; live: !root.loading; picture: "pics/new.png"; base: "#303030"; onTapped: { root.loading = true; root.asked("folder\n" + root.path); } }
                 Button { objectName: "fullScreen"; width: 84; visible: !root.full; picture: "pics/full.png"; base: "#303030"; onTapped: root.wantsFullScreen() }
@@ -227,16 +331,41 @@ Item {
             model: root.places
             delegate: Rectangle {
                 width: ListView.view.width; height: 88
-                color: touch.pressed ? "#303030" : "#181818"
+                id: placeLine
+                property bool selectable: !root.carry && modelData.kind !== "usb" && modelData.path !== "\\"
+                property bool on: root.pickedCount > 0 && root.picked["/" + modelData.path] === true
+                color: on ? "#4a2a10" : touch.pressed ? "#303030" : "#181818"
                 Image { x: 24; anchors.verticalCenter: parent.verticalCenter; source: modelData.kind === "usb" ? "pics/usb.png" : modelData.kind === "own" ? "pics/own.png" : "pics/disk.png" }
                 Column {
-                    x: 100; anchors.verticalCenter: parent.verticalCenter
-                    Text { text: modelData.name; textFormat: Text.PlainText; color: "#ffffff"; font.pixelSize: 30 }
-                    Text { text: [modelData.note, modelData.size ? root.size(modelData.free) + " free of " + root.size(modelData.size) : ""].filter(function (s) { return s; }).join(", "); visible: text !== ""; color: "#a0a0a0"; font.pixelSize: 22 }
+                    x: 100; width: parent.width - x - 92; anchors.verticalCenter: parent.verticalCenter
+                    Text { width: parent.width; elide: Text.ElideRight; text: modelData.name; textFormat: Text.PlainText; color: "#ffffff"; font.pixelSize: 30 }
+                    Text {
+                        width: parent.width; elide: Text.ElideRight
+                        text: [modelData.note, modelData.size ? root.size(modelData.free) + " free of " + root.size(modelData.size) : ""].filter(function (s) { return s; }).join(", ")
+                        visible: text !== ""; color: "#a0a0a0"; font.pixelSize: 22
+                    }
                 }
-                Text { anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter; text: "view only"; visible: modelData.kind === "unit"; color: "#808080"; font.pixelSize: 22 }
                 Rectangle { anchors.bottom: parent.bottom; x: 100; width: parent.width - x; height: 1; color: "#303030" }
-                MouseArea { id: touch; anchors.fill: parent; onClicked: { root.entry = modelData.path; root.go(modelData.path); } }
+                MouseArea {
+                    id: touch; anchors.fill: parent
+                    onClicked: {
+                        if (root.pickedCount > 0) {
+                            if (placeLine.selectable) root.pickPlace(modelData);
+                        } else { root.entry = modelData.path; root.go(modelData.path); }
+                    }
+                }
+                MouseArea {
+                    anchors.right: parent.right; width: 88; height: parent.height
+                    visible: placeLine.selectable
+                    onClicked: root.pickPlace(modelData)
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 38; height: 38; radius: 19
+                        color: placeLine.on ? "#ff7800" : "transparent"
+                        border.width: 2; border.color: placeLine.on ? "#ff7800" : "#888888"
+                        Image { anchors.centerIn: parent; visible: placeLine.on; source: "pics/check.png" }
+                    }
+                }
             }
         }
 
@@ -253,7 +382,7 @@ Item {
                 id: line
                 property var row: root.rows[index] || ["", 0, 0, "", 0]
                 property bool on: root.pickedCount > 0 && root.picked["/" + row[0]] === true
-                property bool pickable: root.carry === null && root.path !== "\\"
+                property bool pickable: root.pickable(row)
                 width: ListView.view.width; height: root.rowHeight
                 color: on ? "#4a2a10" : touch.pressed || root.made !== "" && row[0] === root.made ? "#303030" : "#181818"
                 Rectangle {
@@ -357,8 +486,9 @@ Item {
                 anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                 spacing: 10
                 visible: root.carry === null
-                Button { objectName: "all"; live: !root.loading; width: 90; label: "All"; onTapped: root.pickAll() }
-                Button { objectName: "copy"; live: !root.loading; width: 130; label: "Copy"; base: "#1f7f48"; onTapped: root.lift(false) }
+                Button { objectName: "clearPlaces"; visible: root.path === ""; width: 132; label: "Clear"; onTapped: root.choose({}) }
+                Button { objectName: "all"; visible: root.path !== ""; live: !root.loading; width: root.more ? 118 : 90; label: root.more ? "Shown" : "All"; onTapped: root.pickAll() }
+                Button { objectName: "copy"; visible: root.path !== ""; live: !root.loading; width: 130; label: "Copy"; base: "#1f7f48"; onTapped: root.lift(false) }
                 Button { objectName: "move"; live: !root.loading; width: 130; visible: root.into; label: "Move"; base: "#1f7f48"; onTapped: root.lift(true) }
                 Button { objectName: "delete"; live: !root.loading; width: 130; visible: root.into; label: "Delete"; base: "#a83232"; onTapped: root.deleting = true }
             }
@@ -396,11 +526,30 @@ Item {
             Button { objectName: "sure"; label: "Delete"; base: "#a83232"; onTapped: { root.deleting = false; root.start("delete", root.chosen()); } }
         }
         Panel {
+            objectName: "usbPicker"
+            visible: root.usbRequest !== null
+            property var request: root.usbRequest
+            title: !request ? "" : request.root ? "Copy entire root to USB?" : request.whole
+                ? (root.path === "" || root.pickedCount > 0 ? "Copy selected items to USB?" : "Copy this folder to USB?")
+                : "Choose a USB stick"
+            property var destination: root.sticks[root.usbIndex] || null
+            body: destination ? destination.name + "  " + destination.path
+                + (destination.size ? "  (" + root.size(destination.free) + " free)" : "")
+                + (!request || !request.whole ? "" : request.root
+                    ? "\nAll readable files and subfolders, including private data. USB drives are excluded. This can take a long time."
+                    : "\n" + (request.items.length === 1 ? request.items[0] : root.count(request.items.length, "item")) + " including all subfolders.") : ""
+            Button { objectName: "usbCancel"; label: "Cancel"; onTapped: root.usbRequest = null }
+            Button { objectName: "usbNext"; visible: root.sticks.length > 1; label: "Next USB"; width: 180; onTapped: root.usbIndex = (root.usbIndex + 1) % root.sticks.length }
+            Button { objectName: "usbSave"; label: root.usbRequest && root.usbRequest.what === "tree" ? "Save tree" : "Copy here"; width: 184; base: "#96501f"; onTapped: root.sendUsb() }
+        }
+        Panel {
             objectName: "job"
             visible: root.job !== null
-            title: !root.job ? "" : { copy: "Copying", move: "Moving", "delete": "Deleting" }[root.job.what]
-            body: root.job && root.job.of ? root.job.files + " of " + root.count(root.job.of, "file") + ". Leave the stick in." : "Looking what there is. Leave the stick in."
-            part: root.job ? root.job.permille / 1000 : -1
+            title: !root.job ? "" : root.rootCopy ? "Copying the system root" : { tree: "Saving the system tree", usb: "Copying to USB", copy: "Copying", move: "Moving", "delete": "Deleting" }[root.job.what]
+            body: root.job && root.job.what === "tree" ? root.count(root.job.files, "file") + ", " + root.count(root.job.of, "folder") + ". Leave the stick in."
+                : root.job && root.job.what === "usb" && !root.job.of ? "Checking space. " + root.count(root.job.files, "file") + " found."
+                : root.job && root.job.of ? root.job.files + " of " + root.count(root.job.of, "file") + ". Leave the stick in." : "Looking what there is. Leave the stick in."
+            part: root.job && root.job.what !== "tree" && root.job.of ? root.job.permille / 1000 : -1
             Button { objectName: "stop"; label: "Stop"; onTapped: root.asked("stop") }
         }
         Panel {

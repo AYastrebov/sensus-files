@@ -5,13 +5,13 @@ extern crate alloc;
 use files::*;
 use std::{cell::{Cell, RefCell}, fs, io::{Read, Write}, path::PathBuf};
 
-struct Pc { root: PathBuf, free: Cell<u64>, /** error of the n-th write from now */ bad_write: Cell<Option<(u32, u32)>>, unreadable: RefCell<String>, renames: Cell<u32>, changes: Cell<u32>, /** a file that grows when the next one is made */ grows: Cell<Option<&'static str>>, /** this cannot be deleted */ stuck: Cell<&'static str> }
+struct Pc { opened: Cell<u32>, fail_flush: Cell<bool>, root: PathBuf, free: Cell<u64>, /** error of the n-th write from now */ bad_write: Cell<Option<(u32, u32)>>, unreadable: RefCell<String>, renames: Cell<u32>, changes: Cell<u32>, /** a file that grows when the next one is made */ grows: Cell<Option<&'static str>>, /** this cannot be deleted */ stuck: Cell<&'static str> }
 impl Pc {
     fn new(name: &str) -> Pc {
         let root = std::env::temp_dir().join(format!("ihu-files-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         for d in ["UH10", "UH20", "HDD3/Qt/app/data/files", "SD/Qt"] { fs::create_dir_all(root.join(d)).unwrap() }
-        Pc { root, free: Cell::new(1 << 40), bad_write: Cell::new(None), unreadable: RefCell::new("-".into()), renames: Cell::new(0), changes: Cell::new(0), grows: Cell::new(None), stuck: Cell::new("-") }
+        Pc { opened: Cell::new(0), fail_flush: Cell::new(false), root, free: Cell::new(1 << 40), bad_write: Cell::new(None), unreadable: RefCell::new("-".into()), renames: Cell::new(0), changes: Cell::new(0), grows: Cell::new(None), stuck: Cell::new("-") }
     }
     fn at(&self, p: &[u16]) -> PathBuf { let s = String::from_utf16(p).unwrap(); self.root.join(s.trim_start_matches('\\').replace('\\', "/")) }
     fn put(&self, p: &str, b: impl AsRef<[u8]>) { let p = self.at(&wide(p)); fs::create_dir_all(p.parent().unwrap()).unwrap(); fs::write(p, b).unwrap() }
@@ -21,25 +21,26 @@ impl Pc {
         fn walk(d: &std::path::Path, from: &std::path::Path, out: &mut Vec<String>) { for e in fs::read_dir(d).unwrap() { let p = e.unwrap().path(); out.push(p.strip_prefix(from).unwrap().display().to_string()); if p.is_dir() { walk(&p, from, out) } } }
         let (mut v, d) = (vec![], self.at(&wide(p))); walk(&d, &d, &mut v); v.sort(); v
     }
-    fn entry(p: &std::path::Path) -> Option<Entry> { let m = fs::metadata(p).ok()?; Some(Entry { name: wide(p.file_name()?.to_str()?), dir: m.is_dir(), hidden: false, size: if m.is_dir() { 0 } else { m.len() }, time: 1 }) }
+    fn entry(p: &std::path::Path) -> Option<Entry> { let m = fs::metadata(p).ok()?; Some(Entry { name: wide(p.file_name()?.to_str()?), dir: m.is_dir(), attributes: if !m.is_dir() { 32 } else if p.ends_with("linked") { 16 | 0x400 /* a link to another place */ } else { 16 }, oid: 7, created: 116444736000000000, accessed: 0, size: if m.is_dir() { 0 } else { m.len() }, time: 1 }) }
 }
 impl Drop for Pc { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.root); } }
 fn code<T>(r: std::io::Result<T>) -> Result<T, u32> { r.map_err(|e| match e.kind() { std::io::ErrorKind::NotFound => 2, std::io::ErrorKind::AlreadyExists => EXISTS, _ => 5 }) }
 impl Disk for Pc {
     type File = fs::File;
     fn list(&self, dir: &[u16], each: &mut dyn FnMut(Entry) -> bool) -> Result<(), u32> {
+        if self.at(dir).ends_with(&*self.unreadable.borrow()) { return Err(5) }
         for e in code(fs::read_dir(self.at(dir)))? { if !each(Pc::entry(&e.unwrap().path()).unwrap()) { break } }
         Ok(())
     }
     fn stat(&self, p: &[u16]) -> Option<Entry> { Pc::entry(&self.at(p)) }
-    fn open(&self, p: &[u16]) -> Result<fs::File, u32> { if self.at(p).ends_with(&*self.unreadable.borrow()) { return Err(5) } code(fs::File::open(self.at(p))) }
+    fn open(&self, p: &[u16]) -> Result<fs::File, u32> { self.opened.set(self.opened.get() + 1); if self.at(p).ends_with(&*self.unreadable.borrow()) { return Err(5) } code(fs::File::open(self.at(p))) }
     fn read(&self, f: &mut fs::File, to: &mut [u8]) -> Result<usize, u32> { code(f.read(to)) }
     fn create(&self, p: &[u16]) -> Result<fs::File, u32> { self.changes.set(self.changes.get() + 1); if let Some(g) = self.grows.take() { self.put(g, "longer than before") } code(fs::File::create_new(self.at(p))) }
     fn write(&self, f: &mut fs::File, b: &[u8]) -> Result<(), u32> {
         if let Some((n, e)) = self.bad_write.get() { if n == 0 { return Err(e) } self.bad_write.set(Some((n - 1, e))) }
         code(f.write_all(b))
     }
-    fn finish(&self, _: fs::File, _: u64) -> Result<(), u32> { Ok(()) }
+    fn finish(&self, _: fs::File, _: u64) -> Result<(), u32> { if self.fail_flush.get() { Err(1167) } else { Ok(()) } }
     fn mkdir(&self, p: &[u16]) -> Result<(), u32> { self.changes.set(self.changes.get() + 1); code(fs::create_dir(self.at(p))) }
     fn unlink(&self, p: &[u16]) -> Result<(), u32> { self.changes.set(self.changes.get() + 1); if self.at(p).ends_with(self.stuck.get()) { return Err(19) } code(fs::remove_file(self.at(p))) }
     fn rmdir(&self, p: &[u16]) -> Result<(), u32> { self.changes.set(self.changes.get() + 1); code(fs::remove_dir(self.at(p))) }
@@ -202,6 +203,13 @@ fn text(w: &[u16]) -> String { String::from_utf16_lossy(w) }
     let (rows, more) = folder(&d, &wide("\\UH20")).unwrap();
     assert_eq!((rows.len(), more), (MOST, true));
     assert!(folder(&d, &wide("\\UH90")).is_err());
+    fs::rename(d.root.join("UH20"), d.root.join("Windows")).unwrap();
+    let inventory = run(&d, What::Tree, &[], "\\UH10");
+    assert_eq!((inventory.files, inventory.skipped, inventory.error), (MOST as u32 + 1, 0, 0));
+    assert_eq!(fs::read_to_string(d.at(&inventory.output)).unwrap().matches(r#""type":"file""#).count(), MOST + 1);
+    let copied = run(&d, What::Usb, &["\\Windows"], "\\UH10");
+    assert_eq!((copied.files, copied.skipped, copied.error), (MOST as u32 + 1, 0, 0));
+    assert_eq!(fs::read_dir(d.root.join("UH10/Windows")).unwrap().count(), MOST + 1);
 }
 #[test] fn dates() {
     let at = |unix: u64| date((unix + 11_644_473_600) * 10_000_000);
@@ -242,4 +250,217 @@ fn text(w: &[u16]) -> String { String::from_utf16_lossy(w) }
     let mut j = Json::default();
     j.text(&[34, 92, 10, 0xd83d, 0xde00, 0xd800, 97, 0xdc00]);
     assert_eq!(String::from_utf16(&j.0).unwrap(), "\"\\\"\\\\\\u000a😀\\ud800a\\udc00\"");
+}
+
+#[test] fn inventory_lists_metadata_without_reading_files_or_usb_contents() {
+    let d = Pc::new("tree");
+    d.put("\\SD\\Qt\\Ж😀.ini", "not in the inventory");
+    d.put("\\UH10\\secret", "x");
+    d.put("\\UH20\\ignore\\me", "x");
+    d.put("\\Windows\\empty.bin", "");
+    let huge = d.root.join("Windows/media.dat");
+    fs::File::create(&huge).unwrap().set_len((1 << 33) + 37).unwrap();
+    let before = d.tree("\\SD");
+    let r = run(&d, What::Tree, &[], "\\UH10");
+    assert_eq!((r.error, r.stopped, r.files, r.skipped), (0, false, 3, 0));
+    assert_eq!(text(&r.output), "\\UH10\\Files-tree.jsonl");
+    let buf = fs::read_to_string(d.at(&r.output)).unwrap();
+    assert_eq!(d.opened.get(), 0);
+    assert_eq!(d.tree("\\SD"), before);
+    assert!(buf.contains(r#""path":"\\SD\\Qt\\Ж😀.ini","depth":3"#));
+    assert!(buf.contains(r#""extension":"ini","bytes":20,"attributes":32,"oid":7"#));
+    assert!(buf.contains(r#""createdUtc":"1970-01-01T00:00:00.0000000Z","createdTicks":"116444736000000000","accessedUtc":null"#));
+    assert!(buf.contains(r#""modifiedUtc":"1601-01-01T00:00:00.0000001Z""#));
+    assert!(buf.contains(r#""type":"subtree","path":"\\Windows","files":2,"folders":0,"bytes":8589934629,"errors":0"#));
+    assert!(buf.lines().last().unwrap().contains(r#""complete":true,"excludedUsb":2"#));
+    assert!(!buf.contains("not in the inventory") && !buf.contains("UH10") && !buf.contains("UH20"));
+    d.put("\\UH10\\Files-tree.jsonl.ihupart", "prior");
+    let second = run(&d, What::Tree, &[], "\\UH10");
+    assert_eq!(text(&second.output), "\\UH10\\Files-tree (2).jsonl");
+    assert_eq!(fs::read_to_string(d.at(&r.output)).unwrap(), buf);
+    assert_eq!(d.get("\\UH10\\Files-tree.jsonl.ihupart").unwrap(), b"prior");
+}
+
+#[test] fn usb_shortcuts_require_an_attached_usb_root() {
+    let d = Pc::new("roots");
+    d.put("\\SD\\set.ini", "ready");
+    d.put("\\UH10\\notes\\a", "no");
+    d.put("\\UH3", "not a disk");
+    for what in [What::Tree, What::Usb] {
+        for to in ["", "\\", "\\SD", "\\UH", "\\UH10\\..\\SD", "\\UH10\\notes", "\\HDD3\\Qt\\app\\data\\files"] {
+            assert_eq!(run(&d, what, &["\\SD\\set.ini"], to).error, PROTECTED);
+        }
+        for to in ["\\UH3", "\\UH42"] {
+            assert_eq!(run(&d, what, &["\\SD\\set.ini"], to).error, GONE);
+        }
+    }
+    assert_eq!(d.changes.get(), 0);
+    d.put("\\SD\\Qt\\nested\\f", [0, 255, 1]);
+    d.put("\\UH20\\set.ini", "old");
+    d.put("\\UH20\\set (2).ini.ihupart", "old part");
+    let r = run(&d, What::Usb, &["\\SD\\set.ini", "\\SD\\Qt"], "\\UH20");
+    assert_eq!((r.error, r.files, r.items, r.skipped), (0, 2, 2, 0));
+    assert_eq!(d.get("\\UH20\\set.ini").unwrap(), b"old");
+    assert_eq!(d.get("\\UH20\\set (2).ini.ihupart").unwrap(), b"old part");
+    assert_eq!(d.get("\\UH20\\set (2).ini").unwrap(), b"ready");
+    assert_eq!(d.get("\\UH20\\Qt\\nested\\f"), d.get("\\SD\\Qt\\nested\\f"));
+    let r = run(&d, What::Usb, &["\\SD\\Qt"], "\\UH20");
+    assert_eq!(text(&r.output), "\\UH20\\Qt (2)");
+}
+
+#[test] fn inventory_continues_past_unreadable_and_deep_folders() {
+    let d = Pc::new("tree-errors");
+    d.put("\\SD\\locked\\private", "private");
+    *d.unreadable.borrow_mut() = "SD/locked".into();
+    d.put(&format!("\\SD{}\\inside", "\\d".repeat(66)), "deeper than this app goes");
+    d.put(&format!("\\SD{}\\near", "\\n".repeat(60)), "not too deep");
+    d.put(&format!("\\SD{}\\beyond", "\\z".repeat(128)), "no room for the wildcard");
+    d.put("\\SD\\Qt\\ok", "ok");
+    let r = run(&d, What::Tree, &[], "\\UH20");
+    assert_eq!((r.files, r.skipped, r.error), (2, 3, 0));
+    let buf = fs::read_to_string(d.at(&r.output)).unwrap();
+    assert!(buf.contains(r#""type":"error","path":"\\SD\\locked","code":5"#));
+    assert!(buf.contains(r#""code":206"#));
+    assert!(!buf.contains("private") && !buf.contains("inside") && buf.contains("near") && !buf.contains("beyond"));
+    assert!(buf.contains(r#""errors":3,"complete":false"#));
+}
+
+#[test] fn inventory_cleans_up_on_stop_full_drive_or_failed_flush() {
+    let d = Pc::new("tree-stop");
+    d.put("\\UH10\\Files-tree.jsonl", "old");
+    for n in 0..128 { d.put(&format!("\\SD\\file{n}"), "x") }
+    let old = d.tree("\\UH10");
+    let r = work(&d, &Eye { stop_after: Some(120), ..Eye::default() }, &rules(), What::Tree, &[], &wide("\\UH10"));
+    assert!(r.stopped && r.output.is_empty() && r.files > 70);
+    assert_eq!(d.tree("\\UH10"), old);
+    d.free.set(0);
+    assert_eq!(run(&d, What::Tree, &[], "\\UH10").error, FULL);
+    d.free.set(1 << 30);
+    d.bad_write.set(Some((1, FULL)));
+    assert_eq!(run(&d, What::Tree, &[], "\\UH10").error, FULL);
+    assert_eq!(d.tree("\\UH10"), old);
+    d.bad_write.set(None);
+    d.fail_flush.set(true);
+    assert_eq!(run(&d, What::Tree, &[], "\\UH10").error, 1167);
+    assert_eq!(d.tree("\\UH10"), old);
+    assert_eq!(d.get("\\UH10\\Files-tree.jsonl").unwrap(), b"old");
+}
+
+#[test] fn root_usb_copy_keeps_structure_and_excludes_every_stick() {
+    let d = Pc::new("usb-root");
+    d.put("\\SD\\Settings\\.secret", [0,1,255]);
+    d.put("\\HDD2\\Maps\\Brasil\\arquivo", "test");
+    d.put("\\top.txt", "top-level");
+    d.put("\\UH10\\Files-root\\keep", "old");
+    d.put("\\UH10\\Files-root.partial\\keep", "old partial");
+    d.put("\\UH20\\other", "other USB");
+    d.put("\\uh99\\third", "lower-case USB");
+    d.put("\\$device\\test", "device");
+    d.put("\\$bus\\test", "device");
+    let deep = format!("\\SD{}\\inside", "\\d".repeat(60));
+    d.put(&deep, "nested");
+    let deeper = format!("\\SD{}\\inside", "\\e".repeat(70));
+    d.put(&deeper, "deeper than this app goes");
+    let r = run(&d, What::Usb, &["\\"], "\\UH10");
+    assert_eq!((r.error, r.files, r.items, r.skipped, d.opened.get()), (0,4,1,1,4));
+    assert_eq!(text(&r.output), "\\UH10\\Files-root (2)");
+    let out = d.at(&r.output);
+    assert!(out.join("SD/Qt").is_dir());
+    assert_eq!(fs::read(out.join("SD/Settings/.secret")).unwrap(), [0,1,255]);
+    assert_eq!(fs::read(out.join("HDD2/Maps/Brasil/arquivo")).unwrap(), b"test");
+    assert_eq!(fs::read(out.join("top.txt")).unwrap(), b"top-level");
+    assert_eq!(d.get(&format!("{}{deep}",text(&r.output))).unwrap(), b"nested");
+    assert!(d.get(&format!("{}{deeper}",text(&r.output))).is_none());
+    for path in ["UH10","UH20","uh99","$device","$bus"] { assert!(!out.join(path).exists()); }
+    assert_eq!(d.get("\\UH10\\Files-root\\keep").unwrap(), b"old");
+    assert_eq!(d.get("\\UH10\\Files-root.partial\\keep").unwrap(), b"old partial");
+}
+
+#[test] fn usb_preflight_and_partial_root_copy() {
+    let d = Pc::new("usb-interrupted");
+    d.put("\\SD\\large", vec![3; 300_000]);
+    d.free.set(295_000);
+    let r = run(&d, What::Usb, &["\\"], "\\UH10");
+    assert_eq!((r.error,r.needed,r.available,d.changes.get(),d.opened.get()),(FULL,300_000,295_000,0,0));
+    d.free.set(10_000_000);
+    d.bad_write.set(Some((1, FULL)));
+    let r = run(&d, What::Usb, &["\\"], "\\UH10");
+    assert_eq!((r.error,r.files,text(&r.output)),(FULL,0,"\\UH10\\Files-root.partial".to_string()));
+    assert!(d.tree("\\UH10").iter().all(|f| !f.ends_with(PART)));
+    assert!(!d.at(&wide("\\UH10\\Files-root")).exists());
+    d.bad_write.set(None);
+    d.put("\\SD\\second", "intact");
+    // Stop after exactly one published file, never depend on directory order.
+    struct First<'a>(&'a Pc, u32);
+    impl Watch for First<'_> {
+        fn stopped(&self) -> bool { self.0.renames.get() > self.1 }
+        fn progress(&self, _:u32, _:u32, _:u32) {}
+    }
+    let r = work(&d, &First(&d,d.renames.get()), &rules(), What::Usb, &[wide("\\")], &wide("\\UH20"));
+    assert!(r.stopped);
+    assert_eq!((r.files,r.items,text(&r.output)), (1,0,"\\UH20\\Files-root.partial".into()));
+    assert!(!d.at(&wide("\\UH20\\Files-root")).exists());
+    assert_eq!(d.get("\\SD\\large").unwrap().len(),300_000);
+    assert_eq!(d.get("\\SD\\second").unwrap(), b"intact");
+    assert!(d.tree("\\UH20").iter().all(|f| !f.ends_with(PART)));
+}
+
+#[test] fn usb_root_is_explicit_and_can_only_target_a_stick() {
+    let d = Pc::new("usb-validation");
+    d.put("\\SD\\a","yes");
+    d.put("\\UH20\\old","preserve");
+    for bad in ["\\SD","\\UH20\\old","\\","\\HDD3\\Qt\\app\\data\\files"] {
+        assert_eq!(run(&d, What::Usb, &["\\"], bad).error, PROTECTED);
+    }
+    for what in [What::Copy,What::Move,What::Delete] {
+        assert_eq!(run(&d,what,&["\\"],"\\UH10").error,PROTECTED);
+    }
+    for p in ["\\", "\\UH20", "\\UH20\\old", "\\UH10", "\\SD\\..\\UH10", "\\$device", "\\$bus"] {
+        assert_eq!(run(&d, What::Usb, &["\\SD",p], "\\UH10").error,PROTECTED);
+    }
+    assert_eq!((d.changes.get(),d.opened.get()),(0,0));
+}
+
+#[test] fn usb_root_skips_inaccessible_and_oversize_paths() {
+    let d = Pc::new("usb-gaps");
+    d.put("\\SD\\locked\\a","inaccessible");
+    *d.unreadable.borrow_mut() = "SD/locked".into();
+    d.put("\\SD\\ok","readable");
+    d.put(&format!("\\SD\\{}", "a".repeat(240)), "destination path too long");
+    let r = run(&d, What::Usb, &["\\"], "\\UH20");
+    assert_eq!((r.files,r.error,r.skipped), (1,0,2));
+    assert!(!r.first.is_empty());
+    assert_eq!(d.get("\\UH20\\Files-root\\SD\\ok").unwrap(), b"readable");
+    d.put("\\SD\\changed","1");
+    d.grows.set(Some("\\SD\\changed"));
+    let r = run(&d, What::Usb, &["\\SD\\changed"], "\\UH20");
+    assert_eq!((r.files, r.skipped, r.error), (0, 1, 0));
+    assert!(d.get("\\UH20\\changed").is_none());
+    assert!(d.tree("\\UH20").iter().all(|f| !f.ends_with(PART)));
+}
+
+#[test] fn usb_copy_goes_on_after_a_file_that_the_stick_refuses() {
+    let d = Pc::new("usb-one-bad");
+    d.put("\\SD\\a", "one of two");
+    d.put("\\SD\\b", "the other");
+    d.bad_write.set(Some((0, 1117)));                     // every write fails, with a stick that is there and has room: each file's own fault
+    let r = run(&d, What::Usb, &["\\"], "\\UH10");
+    assert_eq!((r.error, r.files, r.skipped), (0, 0, 2)); // both were tried: the first did not end the work
+    assert!(d.tree("\\UH10").iter().all(|f| !f.ends_with(PART)));
+    d.bad_write.set(Some((0, FULL)));                     // a full stick ends it
+    let r = run(&d, What::Usb, &["\\"], "\\UH20");
+    assert_eq!((r.error, r.files), (FULL, 0));
+}
+
+#[test] fn a_link_to_another_place_is_not_entered() {
+    let d = Pc::new("links");
+    d.put("\\SD\\linked\\elsewhere", "behind a link");
+    d.put("\\SD\\plain", "plain");
+    let r = run(&d, What::Tree, &[], "\\UH20");
+    let list = fs::read_to_string(d.at(&r.output)).unwrap();
+    assert!(list.contains("linked") && !list.contains("elsewhere") && list.contains("plain"), "{list}");
+    assert_eq!((r.files, r.skipped, r.error), (1, 1, 0));
+    let r = run(&d, What::Usb, &["\\"], "\\UH10");
+    assert_eq!((r.files, r.skipped, r.error), (1, 1, 0));
+    assert!(d.get("\\UH10\\Files-root\\SD\\linked\\elsewhere").is_none());
 }

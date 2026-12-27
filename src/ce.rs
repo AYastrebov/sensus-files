@@ -66,7 +66,11 @@ impl Ce {
     }
     fn entry(f: &Found) -> Entry {
         let name: Wide = f.name.iter().copied().take_while(|c| *c != 0).collect();
-        Entry { name, dir: f.marks & 0x10 != 0, hidden: f.marks & 2 != 0, size: (f.high as u64) << 32 | f.low as u64, time: (f.written[1] as u64) << 32 | f.written[0] as u64 }
+        let ticks = |t: [u32; 2]| (t[1] as u64) << 32 | t[0] as u64;
+        Entry {
+            name, dir: f.marks & 0x10 != 0, size: (f.high as u64) << 32 | f.low as u64,
+            attributes: f.marks, oid: f.id, created: ticks(f.made), accessed: ticks(f.used), time: ticks(f.written),
+        }
     }
     /// The unit's own time zone, for showing a time
     pub fn local(&self, time: u64) -> u64 {

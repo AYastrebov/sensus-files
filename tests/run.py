@@ -150,6 +150,7 @@ def page():
     def click(x, y): QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(int(x), int(y))); turn()
     def seen(b): return b and b.isVisible() and b.width() > 0
     def tap(name):
+        for _ in range(3): turn()      # a button that has just come up gets its place in the row only then
         b = find(name)
         if not seen(b): bad.append(f'{name} is not on the screen'); shot('failed'); raise TimeoutError
         c = b.mapToScene(b.boundingRect().center())
@@ -163,13 +164,14 @@ def page():
         for _ in range(4): turn()
         p = lst.mapToScene(lst.boundingRect().topLeft())
         click(p.x() + (40 if circle else 300), p.y() + i * 80 + 40 - lst.property('contentY'))
-    def place(name):
+    def place(name, select=False):
         i = [p['name'] for p in js('places')].index(name)
         lst = find('places')
         lst.setProperty('contentY', max(0, min(i * 88 - 88, len(js('places')) * 88 - lst.height())))
         turn()
         p = lst.mapToScene(lst.boundingRect().topLeft())
-        click(p.x() + 300, p.y() + i * 88 + 44 - lst.property('contentY'))
+        click(p.x() + (704 if select else 300), p.y() + i * 88 + 44 - lst.property('contentY'))
+        if select: return
         until(name, lambda: item.property('path') and not item.property('loading'))
     def ready(): return not item.property('loading')
     def shot(name):
@@ -197,7 +199,8 @@ def page():
         full(); shot('full-places')
         place('USB stick')
         txt = next(n for n in rows() if n.endswith('.txt'))
-        expect('order', rows()[:4] + rows()[-1:], ['Photos', txt, 'music.mp3', 'track 0.dat', 'track 59.dat'])
+        shown = [r for r in rows() if r != 'Files.log']      # the app's own log comes to the stick every ten seconds, sooner or later
+        expect('order', shown[:4] + shown[-1:], ['Photos', txt, 'music.mp3', 'track 0.dat', 'track 59.dat'])
         shot('full-stick')
         tile(); shot('tile-stick'); full()
 
@@ -255,11 +258,106 @@ def page():
         # the stick is pulled out while its folder is open
         tap('back'); place('USB stick'); stick.rename(root / 'gone')
         until('gone', lambda: item.property('path') == ''); expect('gone', (find('toast').property('text'), js('places')[0]['name']), ('The USB stick is gone', 'My files'))
+        tap('treeUsb')
+        expect('no implicit destination', (js('job'), find('toast').property('text')), (None, 'Connect a USB stick first'))
+        until('no stick', lambda: not js('sticks'))
         (root / 'gone').rename(root / 'UH20'); until('another', lambda: js('places')[0]['name'] == 'USB stick')
         place('Maps'); shutil.rmtree(root / 'HDD2'); tap('back'); place('Maps'); expect('no folder', find('empty').property('text'), 'It is no longer there'); shot('full-error')
         tap('again'); until('the same answer again', ready); expect('no folder', find('empty').property('text'), 'It is no longer there')
         tap('back'); place('All folders'); expect('all folders', rows()[:2], ['HDD3', 'SD']); row('SD'); until('SD', lambda: 'deep' in rows()); tap('back'); until('root', lambda: 'HDD3' in rows())
         tap('back'); expect('back at the places', item.property('path'), '')
+
+        # USB sources on Places can be picked without opening them.
+        stick = root / 'UH20'
+        tile()
+        place('My files', True)
+        expect('My files selected', item.property('pickedCount'), 1)
+        place('Apps', True)
+        expect('avoid duplicate of My files', item.property('pickedCount'), 1)
+        place('Settings of the unit', True)
+        expect('two selected places', item.property('pickedCount'), 2)
+        shot('tile-multi'); tap('copyUsb')
+        expect('volume confirmation', seen(find('usbPicker')), True)
+        tap('usbSave'); until('selected volumes', idle, 45)
+        expect('folder from Places', (stick / 'SD/deep/b').read_bytes(), b'b' * 5000)
+        expect('app data', (stick / OWN / 'constructor').read_bytes(), b'c')
+        expect('no duplicate from shortcut', (stick / 'files').exists(), False)
+        place('Settings of the unit')
+        expect('entire open folder', find('copyUsb').property('label'), 'Folder to USB')
+        tap('copyUsb'); tap('usbSave'); until('numbered full folder', idle, 45)
+        expect('preserve hierarchy', (stick / 'SD (2)/deep/b').read_bytes(), b'b' * 5000)
+        tap('back')
+        place('All folders')
+        expect('root shortcut while browsing', find('copyUsb').property('label'), 'Copy root')
+        row('SD', True); tap('all')
+        expect('All never includes drives', item.property('pickedCount'), len([n for n in rows() if not n.startswith('UH')]))
+        tap('back'); tap('back'); full()
+
+        # Real CE calls in the ARM program. Include a hidden file and an empty folder.
+        stick = root / 'UH20'
+        (root / 'SD/.hidden.ini').write_bytes(b'this must stay private')
+        (root / 'SD/empty').mkdir()
+        tile(); tap('copyRoot')
+        expect('explicit root copy', find('usbPicker').property('title'), 'Copy entire root to USB?')
+        expect('still idle before approval', js('job'), None)
+        shot('root-confirm'); tap('usbCancel')
+        expect('cancel before writing', (stick / 'Files-root').exists(), False)
+        tap('copyRoot'); tap('usbSave')
+        until('root copy finished', lambda: idle() and seen(find('notice')), 60)
+        shot('root-done')
+        backup = stick / 'Files-root'
+        expect('root copied', find('notice').property('title'), 'System folders copied')
+        expect('root and hidden', (backup / 'SD/.hidden.ini').read_bytes(), b'this must stay private')
+        expect('root has empty folder', (backup / 'SD/empty').is_dir(), True)
+        expect('skip destination', (backup / 'UH20').exists(), False)
+        expect('root contained app', (backup / OWN / 'constructor').read_text(), 'c')
+        tap('ok'); full()
+        tap('treeUsb')
+        until('inventory finished', lambda: idle() and seen(find('notice')), 60)
+        report = stick / 'Files-tree.jsonl'
+        expect('inventory UI', find('notice').property('title'), 'System tree saved')
+        shot('full-inventory'); tap('ok')
+        records = [json.loads(line) for line in report.read_text(encoding='utf8').splitlines()]
+        entries = {r['path']: r for r in records if r['type'] in ('file', 'folder')}
+        actual = {'\\' + str(f.relative_to(root)).replace('/', '\\') for f in root.rglob('*') if not f.is_relative_to(stick)}
+        expect('all internal paths only', set(entries), actual)
+        expect('no file contents', 'this must stay private' in report.read_text(), False)
+        sample = entries['\\SD\\.hidden.ini']
+        expect('CE hidden file', [sample[k] for k in ('hidden','extension','bytes','depth','attributes')], [True,'ini',22,2,34])
+        expect('CE times', sample['modifiedUtc'][:19], time.strftime('%Y-%m-%dT%H:%M:%S',time.gmtime((root / 'SD/.hidden.ini').stat().st_mtime)))
+        expect('empty folder', entries['\\SD\\empty']['type'], 'folder')
+        expect('complete', (records[-1]['type'], records[-1]['complete'], records[-1]['excludedUsb']), ('summary', True, 1))
+        expect('summary counts', records[-1]['files'] + records[-1]['folders'], len(actual))
+        # No inventory bytes in the program's regular logs.
+        for f in [*stick.glob('Files*.log'), *(root / 'HDD3/homebrew').rglob('*.log')]:
+            expect('log privacy', b'.hidden.ini' in f.read_bytes(), False)
+        (root / 'SD/.hidden.ini').unlink(); (root / 'SD/empty').rmdir()
+        place('Settings of the unit')
+        row('deep', True); row('a.txt', True); shot('full-to-usb'); tap('copyUsb')
+        until('copied to USB', idle)
+        for name in ['a.txt','deep/b']:
+            expect('copied file or tree', (stick / name).read_bytes(), (root / 'SD' / name).read_bytes())
+        row('big.bin'); until('binary file', lambda: js('view') and js('view')['kind'] == 'other')
+        shot('full-binary')
+        (root / 'UH30').mkdir()
+        until('two sticks', lambda: len(js('sticks')) == 2)
+        tap('copyUsb'); expect('choose USB', seen(find('usbPicker')), True)
+        tap('usbNext'); shot('full-usb-choice'); tap('usbSave')
+        until('copied from preview', idle)
+        expect('only chosen USB', (stick / 'big.bin').exists(), False)
+        expect('binary unchanged', (root / 'UH30/big.bin').read_bytes(), (root / 'SD/big.bin').read_bytes())
+        tap('back'); tap('back')
+        tap('copyRoot'); tap('usbNext'); tap('usbSave')
+        until('root on second stick', lambda: idle() and seen(find('notice')), 60)
+        expect('second stick got root', (root / 'UH30/Files-root/SD/a.txt').read_text(), 'secret-name')
+        expect('skip other USB drive', (root / 'UH30/Files-root/UH20').exists(), False)
+        tap('ok')
+        tap('treeUsb')
+        item.setProperty('reply', json.dumps({'is':'places', 'rows':js('places')}))
+        expect('same mounts keep picker open', seen(find('usbPicker')), True)
+        tap('usbCancel')
+        expect('cancelled choice', (js('job'), js('usbRequest')), (None, None))
+        expect('no parts left', list(root.rglob('*.ihupart')), [])
     except TimeoutError: pass
     expect('only what was asked for is written to', sorted(str(f.relative_to(root)) for f in (root / 'SD').rglob('*')), ['SD/a.txt', 'SD/big.bin', 'SD/deep', 'SD/deep/b'])
     unit.stdin.close(); unit.kill(); unit.wait(); log.flush()

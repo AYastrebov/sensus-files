@@ -10,7 +10,20 @@ use core::cmp::Ordering;
 pub type Wide = Vec<u16>;
 pub fn wide(s: &str) -> Wide { s.encode_utf16().collect() }
 
-pub struct Entry { pub name: Wide, pub dir: bool, pub hidden: bool, pub size: u64, /** 100 ns since 1601, UTC; 0: not known */ pub time: u64 }
+#[path = "inventory.rs"] mod inventory;
+
+#[derive(Default)]
+pub struct Entry {
+    pub name: Wide,
+    pub dir: bool,
+    pub size: u64,
+    pub attributes: u32,
+    pub oid: u32,
+    // UTC, in 100 ns since 1601. Zero means unknown.
+    pub created: u64,
+    pub accessed: u64,
+    pub time: u64,
+}
 
 /// Errors are the system's numbers, or one of those below.
 pub trait Disk {
@@ -95,6 +108,23 @@ impl Rules {
     pub fn gives(&self, path: &[u16]) -> bool { matches!((self.root(path), parts(path)), (Some(n), Some(p)) if p.len() > n) }
 }
 
+// Skip all removable drives and CE device namespaces on both USB passes.
+fn excluded_volume(name: &[u16]) -> bool {
+    is_stick(name) || same(name, &wide("$device")) || same(name, &wide("$bus"))
+}
+fn usb_source<D: Disk>(d: &D, path: &[u16]) -> Result<Entry, u32> {
+    // Check intermediate components as well, including a directory entered
+    // in the browser before Copy folder was pressed.
+    for i in 1..=path.len() {
+        if i < path.len() && path[i] != SLASH { continue }
+        let e = d.stat(&path[..i]).ok_or(GONE)?;
+        if e.attributes & 0x400 != 0 { return Err(PROTECTED) }
+        if i == path.len() { return Ok(e) }
+        if !e.dir { return Err(GONE) }
+    }
+    Err(PROTECTED)
+}
+
 fn volume(path: &[u16]) -> &[u16] { path.get(1..).and_then(|p| p.split(|c| *c == SLASH).next()).unwrap_or(&[]) }
 fn within(path: &[u16], dir: &[u16]) -> bool { path.len() >= dir.len() && same(&path[..dir.len()], dir) && (path.len() == dir.len() || path[dir.len()] == SLASH) }
 
@@ -144,9 +174,14 @@ pub fn folder<D: Disk>(d: &D, dir: &[u16]) -> Result<(Vec<Entry>, bool), u32> {
 
 /// "2026-12-26 18:20", nothing if it is not known
 pub fn date(time: u64) -> alloc::string::String {
+    let Some((year, month, day, hour, min)) = calendar(time) else { return Default::default() };
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{min:02}")
+}
+
+fn calendar(time: u64) -> Option<(u32, u32, u32, u32, u32)> {
     let minutes = time / 600_000_000;
     let (days, m) = ((minutes / 1440) as u32, (minutes % 1440) as u32);
-    if time == 0 || days > 400_000 { return Default::default() }
+    if time == 0 || days > 400_000 { return None }
     // days since 1601-01-01, the first day of 400 years that repeat; counted from March on, the odd day is the last one
     let z = days + 306; // days since 1600-03-01
     let (era, doe) = (z / 146_097, z % 146_097);
@@ -154,15 +189,21 @@ pub fn date(time: u64) -> alloc::string::String {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
-    format!("{:04}-{month:02}-{day:02} {:02}:{:02}", 1600 + era * 400 + yoe + (month <= 2) as u32, m / 60, m % 60)
+    Some((1600 + era * 400 + yoe + (month <= 2) as u32, month, day, m / 60, m % 60))
 }
 
 /* ---- copy, move, delete ---- */
 
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum What { Copy, Move, Delete }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum What { Copy, Move, Delete, Tree, Usb }
 #[derive(Default, Debug)] pub struct Report {
     /// Files done
     pub files: u32,
+    pub folders: u32,
+    /// The completed inventory or the destination of a USB copy.
+    pub output: Wide,
+    /// Payload bytes and free space when the USB preflight refused the copy.
+    pub needed: u64,
+    pub available: u64,
     /// Files that could not be read or taken away, and were left where they are
     pub skipped: u32,
     /// Items that are finished, from the first on: whoever tries again leaves them out
@@ -180,31 +221,107 @@ struct Work<'a, D: Disk, W: Watch> { d: &'a D, w: &'a W, what: What, report: Rep
 /// Why it ends: an error, or 0 when the user stopped it
 type Step = Result<(), u32>;
 
+/// Keep only one entry per open directory. An error listing the source is
+/// recoverable (Some), a failure in the callback or Stop must propagate (Err).
+fn visit<D: Disk>(d: &D, dir: &[u16], mut child: impl FnMut(Entry) -> Step) -> Result<Option<u32>, u32> {
+    let mut step = Ok(());
+    let result = d.list(dir, &mut |e| {
+        step = child(e);
+        step.is_ok()
+    });
+    step.map(|_| result.err())
+}
+
 impl<D: Disk, W: Watch> Work<'_, D, W> {
     fn go_on(&self) -> Step { if self.w.stopped() { Err(0) } else { Ok(()) } }
     fn tell(&self) {
-        let permille = if self.bytes > 0 { self.done.min(self.bytes) * 1000 / self.bytes } else { self.report.files as u64 * 1000 / self.files.max(1) as u64 };
+        let permille = if self.bytes > 0 { self.done.min(self.bytes).saturating_mul(1000) / self.bytes } else { self.report.files as u64 * 1000 / self.files.max(1) as u64 };
         self.w.progress(self.report.files, self.files, permille.min(1000) as u32)
     }
     fn skip(&mut self, path: &[u16]) { if self.report.skipped == 0 { self.report.first = path.to_vec() } self.report.skipped += 1 }
     fn children(&self, dir: &[u16]) -> Result<Vec<Entry>, u32> { let mut v = Vec::new(); self.d.list(dir, &mut |e| { v.push(e); true })?; Ok(v) }
 
+    // Apply the same exclusions during sizing and transfer. The root is a
+    // virtual folder, never enumerated through the 5,000-row UI list.
+    fn omit(&self, parent: &[u16], child: &Entry) -> bool {
+        self.what == What::Usb && parent == [SLASH] && excluded_volume(&child.name)
+    }
+
     fn weigh(&mut self, path: &[u16], e: &Entry, deep: u32) -> Step {
         self.go_on()?;
-        if deep > DEEPEST { return Err(TOO_LONG) }
-        if !e.dir { self.files += 1; self.bytes += e.size; return Ok(()) }
-        for c in self.children(path).unwrap_or_default() { self.weigh(&join(path, &c.name), &c, deep + 1)? }
+        let usb = self.what == What::Usb;
+        if usb && (e.attributes & 0x400 != 0 || deep > DEEPEST || path.len() + if e.dir { 2 } else { 0 } > LONGEST) {
+            return Ok(()) // counted as skipped on the copy pass
+        }
+        if !usb && deep > DEEPEST { return Err(TOO_LONG) }
+        if !e.dir {
+            self.files += 1;
+            self.bytes = self.bytes.saturating_add(e.size);
+            if usb { self.w.progress(self.files, 0, 0) }
+            return Ok(())
+        }
+        if path.len() + 2 > LONGEST { return Err(TOO_LONG) }
+        let issue = visit(self.d, path, |c| {
+            if self.omit(path, &c) { return Ok(()) }
+            if !good_name(&c.name) { return if usb { Ok(()) } else { Err(PROTECTED) } }
+            self.weigh(&join(path, &c.name), &c, deep + 1)
+        })?;
+        if usb && deep == 0 { if let Some(code) = issue { return Err(code) } }
         Ok(())
     }
 
     fn copy(&mut self, from: &[u16], e: &Entry, to: &[u16], deep: u32) -> Step {
         self.go_on()?;
-        if deep > DEEPEST || to.len() > LONGEST { return Err(TOO_LONG) }
+        let usb = self.what == What::Usb;
+        // deeper than DEEPEST: left out, as everywhere else in this app, so that a tree cannot use up the thread's stack
+        if usb && (e.attributes & 0x400 != 0 || deep > DEEPEST || to.len() + if e.dir { 2 } else { PART.len() } > LONGEST) {
+            self.skip(from);
+            return Ok(());
+        }
+        if (!usb && deep > DEEPEST) || to.len() > LONGEST { return Err(TOO_LONG) }
         if !e.dir { return self.copy_file(from, e, to) }
-        let Ok(inside) = self.children(from) else { self.skip(from); return Ok(()) };
-        self.d.mkdir(to)?;
-        for c in inside { self.copy(&join(from, &c.name), &c, &join(to, &c.name), deep + 1)? }
-        Ok(())
+        if from.len() + 2 > LONGEST { return Err(TOO_LONG) }
+        if let Err(code) = self.d.mkdir(to) {
+            if !self.goes_on(code, to, 0) { return Err(code) }
+            self.skip(from);
+            return Ok(());
+        }
+        if usb {
+            self.report.folders += 1;
+            if deep == 0 { self.report.output = to.to_vec() }
+        }
+        match visit(self.d, from, |c| {
+            if self.omit(from, &c) { return Ok(()) }
+            let child = join(from, &c.name);
+            if !good_name(&c.name) {
+                if !usb { return Err(PROTECTED) }
+                self.skip(&child);
+                return Ok(());
+            }
+            self.copy(&child, &c, &join(to, &c.name), deep + 1)
+        }) {
+            Ok(None) => Ok(()),
+            Ok(Some(code)) => {
+                self.skip(from);
+                if self.d.rmdir(to).is_ok() && usb {
+                    self.report.folders -= 1;
+                    if deep == 0 { self.report.output.clear() }
+                }
+                if usb && deep == 0 { Err(code) } else { Ok(()) }
+            }
+            Err(code) => {
+                // USB exports keep completed files. No unbounded rollback of
+                // an entire disk and no traversal of a reinserted stick.
+                if deep == 0 && !usb { self.undo(to, 0) }
+                Err(code)
+            }
+        }
+    }
+
+    /// A copy to a stick that could not make or write `to`: is it this one file's fault, so that the rest can go on? Yes if the stick is still
+    /// there and has room for what was left of it; a stick that says it is full, or is gone, ends the work.
+    fn goes_on(&self, code: u32, to: &[u16], left: u64) -> bool {
+        self.what == What::Usb && code != FULL && code != 39 && split(to).and_then(|(dir, _)| self.d.space(dir)).is_some_and(|(free, _)| free > left.saturating_add(self.buffer.len() as u64))
     }
 
     fn copy_file(&mut self, from: &[u16], e: &Entry, to: &[u16]) -> Step {
@@ -213,18 +330,28 @@ impl<D: Disk, W: Watch> Work<'_, D, W> {
         if part.len() > LONGEST { return Err(TOO_LONG) }
         let Ok(mut source) = self.d.open(from) else { self.skip(from); self.done += e.size; return Ok(()) };
         let mut target = match self.d.create(&part) {
+            Err(EXISTS | 183) if self.what == What::Usb => {
+                // A previous .ihupart may be the only copy the owner has.
+                let (dir, name) = split(&part).ok_or(PROTECTED)?;
+                part = free_name(self.d, dir, name, false)?;
+                self.d.create(&part)?
+            }
             Err(EXISTS | 183) => { self.d.unlink(&part)?; self.d.create(&part)? } // left by a copy that lost its power
+            Err(code) if self.goes_on(code, to, e.size) => { self.skip(from); self.done += e.size; return Ok(()) }
             t => t?,
         };
         let before = self.done;
         let end = loop {
             if self.w.stopped() { break Err(0) }
             let n = match self.d.read(&mut source, &mut self.buffer) { Ok(0) => break Ok(true), Ok(n) => n, Err(_) => break Ok(false) };
-            if let Err(e) = self.d.write(&mut target, &self.buffer[..n]) { break Err(e) }
+            // A running service can grow a log faster than the stick writes.
+            if self.what == What::Usb && self.done - before + n as u64 > e.size { break Ok(false) }
+            if let Err(code) = self.d.write(&mut target, &self.buffer[..n]) { break if self.goes_on(code, to, e.size.saturating_sub(self.done - before)) { Ok(false) } else { Err(code) } }
             self.done += n as u64;
             self.tell();
         };
         let end = match end {
+            Ok(true) if self.what == What::Usb && self.done - before != e.size => { drop(target); Ok(false) }
             Ok(true) => self.d.finish(target, e.time).and_then(|_| self.d.rename(&part, to)).map(|_| true),
             other => { drop(target); other }
         };
@@ -273,22 +400,41 @@ impl<D: Disk, W: Watch> Work<'_, D, W> {
 
 /// `items` are whole paths, `to` a folder; not used by Delete. All of it is checked before anything is changed.
 pub fn work<D: Disk, W: Watch>(d: &D, w: &W, rules: &Rules, what: What, items: &[Wide], to: &[u16]) -> Report {
+    let usb = what == What::Usb;
+    if usb || what == What::Tree {
+        // The shortcuts only ever write to the root of an attached USB stick.
+        if !rules.accepts(to) || !matches!(split(to), Some(([SLASH], name)) if is_stick(name)) {
+            return Report { error: PROTECTED, ..Default::default() };
+        }
+        if !d.stat(to).is_some_and(|e| e.dir && e.attributes & 0x400 == 0) { return Report { error: GONE, ..Default::default() } }
+        if what == What::Tree { return inventory::export(d, w, to) }
+    }
     let mut k = Work { d, w, what, report: Report::default(), files: 0, bytes: 0, done: 0, buffer: Vec::new(), refused: 0 };
     if let Err(e) = all(&mut k, rules, items, to) { if e == 0 { k.report.stopped = true } else { k.report.error = e } }
+    if usb && k.report.items > 0 && items.len() > 1 { k.report.output = to.to_vec() }
     k.report
 }
 
 fn all<D: Disk, W: Watch>(k: &mut Work<D, W>, rules: &Rules, items: &[Wide], to: &[u16]) -> Step {
     let mut found = Vec::new();
+    let usb = k.what == What::Usb;
+    let root_name = wide("Files-root");
+    let root = usb && items.len() == 1 && items[0] == [SLASH];
     for path in items {
+        if root {
+            found.push((path, root_name.as_slice(), Entry { dir: true, ..Entry::default() }));
+            continue;
+        }
         let (dir, name) = split(path).ok_or(PROTECTED)?;
-        if k.what != What::Copy && !rules.gives(path) { return Err(PROTECTED) }
+        if usb && excluded_volume(volume(path)) { return Err(PROTECTED) }
+        if matches!(k.what, What::Move | What::Delete) && !rules.gives(path) { return Err(PROTECTED) }
         if k.what != What::Delete {
             if !rules.accepts(to) { return Err(PROTECTED) }
             if within(to, path) { return Err(INSIDE) }
             if k.what == What::Move && same(dir, to) { return Err(SAME_PLACE) }
         }
-        found.push((path, name, k.d.stat(path).ok_or(GONE)?));
+        let e = if usb { usb_source(k.d, path)? } else { k.d.stat(path).ok_or(GONE)? };
+        found.push((path, name, e));
     }
     let near = |path: &[u16]| k.what == What::Move && same(volume(path), volume(to));
     let far: Vec<bool> = found.iter().map(|(p, ..)| k.what != What::Delete && !near(p)).collect();
@@ -299,8 +445,18 @@ fn all<D: Disk, W: Watch>(k: &mut Work<D, W>, rules: &Rules, items: &[Wide], to:
     }
     if far.contains(&true) {
         // each file takes whole clusters; a stick that does not say how much is free is simply tried
-        let need = k.bytes + k.files as u64 * 32768 + if is_stick(volume(to)) { 0 } else { RESERVE };
-        if k.d.space(to).is_some_and(|(free, _)| free < need) { return Err(FULL) }
+        // For large USB exports the cluster size is unknown. Check payload
+        // bytes here, and still handle a full volume on every write/flush.
+        let need = if usb { k.bytes } else {
+            k.bytes.saturating_add(k.files as u64 * 32768).saturating_add(if is_stick(volume(to)) { 0 } else { RESERVE })
+        };
+        if let Some((free, _)) = k.d.space(to) {
+            if free < need || (usb && free == 0) {
+                k.report.needed = need;
+                k.report.available = free;
+                return Err(FULL)
+            }
+        }
         k.buffer = vec![0; 128 << 10];
     }
     k.tell();
@@ -308,14 +464,21 @@ fn all<D: Disk, W: Watch>(k: &mut Work<D, W>, rules: &Rules, items: &[Wide], to:
         k.go_on()?;
         let target = free_name(k.d, to, name, e.dir)?;
         if !far { k.d.rename(path, &target)?; k.report.files += 1; k.report.items += 1; continue }
-        // an item arrives as a whole or not at all, but for files that cannot be read
+        // Ordinary copies roll back an interrupted item. USB exports keep
+        // completed files and stage a root export until the last rename.
         let before = (k.report.files, k.report.skipped);
-        if let Err(e) = k.copy(path, e, &target, 0) {
-            k.undo(&target, 0);
-            (k.report.files, k.report.skipped) = before;
-            return Err(e);
+        let staging = if root { free_name(k.d, to, &wide("Files-root.partial"), true)? } else { target.clone() };
+        if let Err(code) = k.copy(path, e, &staging, 0) {
+            if !usb { (k.report.files, k.report.skipped) = before; }
+            return Err(code);
+        }
+        if root {
+            k.go_on()?;
+            k.d.rename(&staging, &target)?;
+            k.report.output = target.clone();
         }
         if k.what == What::Move { k.take_away(path, &target) }
+        if usb && found.len() == 1 && k.report.skipped == 0 { k.report.output = target }
         k.report.items += 1;
         if k.refused != 0 { return Err(k.refused) }
     }
