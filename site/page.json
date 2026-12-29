@@ -11,7 +11,8 @@
     "Moves, deletes and makes folders **only on USB sticks and in My files**. Everything else is view only: the program refuses it, whatever the page asks."
   ],
   "know": [
-    "**No car has run it yet.** It has run in a PC simulator only. For a first try, use a stick whose files you have elsewhere too.",
+    "**It has run in one car, an IHU 3.2.** Nobody has tried it on a 3.0 or 3.1. For a first try, use a stick whose files you have elsewhere too.",
+    "If a picture on a USB stick or in the unit's folders says \"This picture cannot be shown\", copy it to **My files** and open it there: the unit's Qt opens files only in some folders.",
     "Nothing is overwritten: a second `Trip.txt` becomes `Trip (2).txt`.",
     "A copy of everything has private data in it, such as what the navigation and the phone book keep. The app asks first.",
     "Leave the stick in while it copies. If the unit goes off in the middle, a file `NAME.ihupart` is left: delete it.",
@@ -26,6 +27,6 @@
     {"image": "images/files-root.png", "alt": "The question before everything is copied to a stick, with a warning about private data", "caption": "It asks before a copy of everything"},
     {"image": "images/files-tile.png", "alt": "The open tile on the home screen with the places", "caption": "The open tile"}
   ],
-  "car": {"3.2": "No report yet", "3.0 and 3.1": "No report yet"},
+  "car": {"3.2": "0.1.2-beta ran in one car; 0.1.2 differs only in a line of its log", "3.0 and 3.1": "No report yet"},
   "licence": "MIT"
 }

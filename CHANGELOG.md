@@ -2,15 +2,17 @@
 
 Each version says what it was tried on: a car with its IHU version, or the simulator only.
 
-## Not released
+## 0.1.2, 2026-12-29
 
-Simulator only.
+The first stable version. **0.1.2-beta ran in one car, an IHU 3.2.** What the app does is the same; one thing is new since then, and has run in the simulator only in this app:
 
 - The log says which unit it is, an IHU 3.0 or one of the 3.2's kind, by the display driver in its Windows.
 
+Known: a picture on a USB stick, or in the unit's own folders, may say "This picture cannot be shown", because the unit's Qt opens files only in some folders. Copy it to **My files** and open it there.
+
 ## 0.1.2-beta, 2026-12-27
 
-Simulator only.
+Simulator only when it came out; it has run in a car since (IHU 3.2).
 
 - Whole folders, chosen volumes and all that the app can read go to a USB stick (**Folder to USB**, **Copy to USB** in Places, **Copy root**), and **Tree to USB** writes a list of the unit's whole folder tree, `Files-tree.jsonl`.
   By Lucas Sacramento, from the versions 0.1.1 and 0.1.4 of [his fork](https://github.com/sakramentas/sensus-apps/tree/files-replace). Changed here: folders more than 64 deep are left out and counted, as everywhere else in the app;

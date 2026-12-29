@@ -1,6 +1,6 @@
 # Files
 
-A file manager for Volvo Sensus head units (IHU). **Beta: it has run in a PC simulator only, not in a car.**
+A file manager for Volvo Sensus head units (IHU). **It has run in one car, an IHU 3.2** (0.1.2-beta; 0.1.2 differs only in a line of its log). Nobody has tried it on a 3.0 or 3.1.
 
 **[A short tour is on its page](https://ayastrebov.github.io/sensus-files/).**
 
@@ -53,6 +53,8 @@ If you stop a copy, the file or folder it was at is taken back; those before it 
 
 Nothing is overwritten: a second `Trip.txt` becomes `Trip (2).txt`. A copy is called `NAME.ihupart` until it is whole, so if the unit goes off in the middle, such a file is left: delete it. A move to another volume takes the original away only when
 the copy has its full size. On the hard disk 200 MB are always left free for the unit.
+
+If a picture on a USB stick or in the unit's folders says "This picture cannot be shown", copy it to **My files** and open it there: the unit's Qt opens files only in some folders.
 
 There is no renaming, no search, and no turning of photos by what the camera noted: there is a button for that. Pictures over 64 megapixels (12 for PNG and progressive JPEG) are not shown, since the unit's memory is small.
 **My files** is `data\files` in the app's folder: updates keep it, but removing the app may delete it.
