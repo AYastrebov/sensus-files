@@ -19,8 +19,9 @@ mod ce;
 
 use alloc::{format, vec::Vec};
 use core::{mem::{replace, take}, sync::atomic::{AtomicBool, AtomicU32, Ordering::{Acquire, Relaxed, Release}}};
-use files::{wide, Json, Rules, View, Watch, What, Wide};
-use sensus::{disk::{self, Disk as Ce}, log, now, page, unit::{self, Line, News, Task}};
+use ce::Ce;
+use files::{Disk, wide, Json, Rules, View, Watch, What, Wide};
+use sensus::{disk, log, now, page, unit::{self, Line, News, Task}};
 
 struct Files {
     own: Wide,
@@ -53,15 +54,15 @@ impl Watch for Eye<'_> {
 
 impl sensus::App for Files {
     fn start() -> Self {
-        let (mut own, disk) = (disk::own(), Ce::new());
+        let (mut own, disk) = (disk::own(), Ce);
         own.extend(wide("files"));
         if disk.stat(&own).is_none() { if let Err(e) = disk.mkdir(&own) { log(&format!("no folder of its own: error {e}")) } }
-        Files { own, disk, looks: [[wide("places")].into()].into(), looking: false, job: None, told: 0, sticks: disk::sticks(), beat: 0, number: 0 }
+        Files { own, disk, looks: [[wide("places")].into()].into(), looking: false, job: None, told: 0, sticks: disk::sticks_mark(), beat: 0, number: 0 }
     }
     fn beat(&mut self) {
         self.beat += 1;
         if self.beat % 50 == 0 {
-            let s = disk::sticks();
+            let s = disk::sticks_mark();
             if replace(&mut self.sticks, s) != s { log("the USB sticks have changed"); self.look([wide("places")].into()) }
         }
         self.next_look()
@@ -174,7 +175,7 @@ fn see(d: &Ce, rules: &Rules, f: &[Wide]) -> Json {
     j.raw(",\"rows\":[");
     for (i, e) in rows.iter().enumerate() {
         if i > 0 { j.raw(","); }
-        j.raw("[").text(&e.name).raw(&format!(",{},{},\"{}\",{}]", e.dir as u8, e.size, files::date(d.local(e.time)), ((e.attributes & 2) != 0) as u8));
+        j.raw("[").text(&e.name).raw(&format!(",{},{},\"{}\",{}]", e.dir as u8, e.size, files::date(disk::local(e.time)), ((e.attributes & 2) != 0) as u8));
     }
     j.raw("]}");
     j
@@ -184,7 +185,7 @@ fn open(d: &Ce, path: &[u16]) -> Json {
     let Some(e) = d.stat(path) else { return trouble("open", path, files::GONE) };
     let v = match files::view(d, path) { Ok(v) => v, Err(e) => return trouble("open", path, e) };
     let mut j = Json::default();
-    j.raw("{\"is\":\"open\",\"path\":").text(path).raw(&format!(",\"bytes\":{},\"date\":\"{}\",\"kind\":", e.size, files::date(d.local(e.written))));
+    j.raw("{\"is\":\"open\",\"path\":").text(path).raw(&format!(",\"bytes\":{},\"date\":\"{}\",\"kind\":", e.size, files::date(disk::local(e.time))));
     match v {
         View::Picture { w, h, fits } => { j.raw(&format!("\"picture\",\"w\":{w},\"h\":{h},\"fits\":{fits}}}")); }
         View::Text { text, cut } => { j.raw(&format!("\"text\",\"cut\":{cut},\"text\":")).text(&text).raw("}"); }
