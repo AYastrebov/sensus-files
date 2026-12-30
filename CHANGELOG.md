@@ -2,6 +2,13 @@
 
 Each version says what it was tried on: a car with its IHU version, or the simulator only.
 
+## 0.1.5-beta, 2026-12-30
+
+No car has run this version: tried on a PC only, in a simulator and in an emulation of the head unit.
+
+- Looks and works as before. The part that talks to the unit (disks, sticks, memory, the log) now comes from code that this app shares with others, and is new here: this version is to find out whether it does well in a car.
+- If the app fails, its log says where in the program, and no longer the message, which could hold the name of a file.
+
 ## 0.1.4-beta, 2026-12-30
 
 No car has run this version: tried on a PC only, in a simulator and in an emulation of the head unit.
