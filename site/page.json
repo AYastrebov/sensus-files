@@ -1,5 +1,5 @@
 {
-  "tint": "#ffd9a8", "ink": "#3a1d00", "accent": "#a34a00",
+  "tint": "#7fabc9", "ink": "#0f1c26", "accent": "#2f6690",
   "headline": "A file manager for your Volvo's Sensus screen",
   "lead": "See what is on a USB stick and on the head unit, look at pictures and texts, and copy between them. It changes only USB sticks and its own folder.",
   "hero": {"image": "images/files-places.png", "alt": "Places: a USB stick, My files and the unit's volumes, each with its free space"},
@@ -27,6 +27,6 @@
     {"image": "images/files-root.png", "alt": "The question before everything is copied to a stick, with a warning about private data", "caption": "It asks before a copy of everything"},
     {"image": "images/files-tile.png", "alt": "The open tile on the home screen with the places", "caption": "The open tile"}
   ],
-  "car": {"3.2": "0.1.2-beta ran in one car; 0.1.2 differs only in a line of its log. 0.1.3-beta: no report yet", "3.0 and 3.1": "No report yet"},
+  "car": {"3.2": "0.1.2-beta ran in one car; 0.1.2 differs only in a line of its log. 0.1.3-beta and 0.1.4-beta: no report yet", "3.0 and 3.1": "No report yet"},
   "licence": "MIT"
 }

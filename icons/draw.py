@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """icons/src/*.svg -> qml/pics/*.png, and icon.svg -> the package's four pictures and the logo.
+The surfaces of the page too: qml/pics/{plate,row,...}.png, narrow pictures that the page draws as wide as it needs.
 
   uv run --no-project --python 3.13 --with PySide6-Essentials icons/draw.py      in the app's folder, after a change to a drawing"""
 import os
 from pathlib import Path
 os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QGuiApplication, QImage, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
 app, here = QGuiApplication([]), Path(__file__).resolve().parent
@@ -26,3 +27,30 @@ for f in (here / 'src').glob('*.svg'):
     if f.stem != 'icon': draw(f.stem, here.parent / f'qml/pics/{f.stem}.png', QSvgRenderer(str(f)).defaultSize().width())
 for name, inner, size in (('app_pane', 62, 84), ('icon', 62, 84), ('mini', 60, 80), ('tile', 126, 176)): draw('icon', here / f'{name}.png', size, inner)
 draw('icon', here.parent / 'qml/logo.png', 84)
+
+
+# The unit draws its surfaces with fine lines, each second one a little lighter, under a light edge that fades downwards. So a picture is as high as what it is
+# for, and only its width may be stretched
+def lines(name, h, line):
+    im = QImage(4, h, QImage.Format_RGB32)
+    for y in range(h):
+        c = line(y)
+        for x in range(4): im.setPixelColor(x, y, QColor(*(c if isinstance(c, tuple) else (round(c),) * 3)))
+    im.save(str(here.parent / f'qml/pics/{name}.png'))
+
+
+def fade(y, over, a, b): return a + (b - a) * min(1, y / over)
+
+
+BLUE = (115, 159, 191)
+lines('lines', 4, lambda y: 10 if y % 2 else 0)
+for name, up in (('plate', 0), ('plate_down', 34)):
+    lines(name, 72, lambda y: 72 + up if y == 0 else 28 if y == 71 else (fade(y, 50, 48, 14) if y % 2 else fade(y, 50, 38, 4)) + up)
+for h in (80, 88):                                         # a line of a folder, a place
+    lines(f'row{h}', h, lambda y: 30 if y == 0 else 0 if y == h - 1 else 24 if y % 2 else 15)
+    lines(f'row{h}_down', h, lambda y: 30 if y == 0 else 0 if y == h - 1 else 52 if y % 2 else 44)
+    lines(f'row{h}_on', h, lambda y: 30 if y == 0 else 0 if y == h - 1 else tuple(round(v * (fade(y, 44, 14, 93) if y % 2 else fade(y, 44, 6, 80)) / 255) for v in BLUE))
+shade = QImage(4, 4, QImage.Format_ARGB32)                  # the lines over something else: each second one darker
+for y in range(4):
+    for x in range(4): shade.setPixelColor(x, y, QColor(0, 0, 0, 0 if y % 2 else 90))
+shade.save(str(here.parent / 'qml/pics/shade.png'))

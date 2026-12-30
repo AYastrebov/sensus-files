@@ -247,17 +247,21 @@ Item {
         x: root.placeX; y: root.placeY - root.banner
         width: root.placeWidth; height: root.banner
         visible: root.banner > 0
-        color: "#181818"
-        Image { id: logo; x: 28; anchors.bottom: parent.bottom; anchors.bottomMargin: 14; source: "logo.png" }
-        Text { anchors.left: logo.right; anchors.leftMargin: 20; anchors.verticalCenter: logo.verticalCenter; text: "Files"; color: "#ffffff"; font.pixelSize: 44 }
+        // as the unit's own tiles: fine lines under a light edge
+        gradient: Gradient { GradientStop { position: 0; color: "#1b1b1b" } GradientStop { position: 0.6; color: "#0a0a0a" } }
+        Image { anchors.fill: parent; source: "pics/shade.png"; fillMode: Image.Tile }
+        Rectangle { width: parent.width; height: 1; color: "#3d3d3d" }
+        Image { id: logo; x: 32; anchors.verticalCenter: parent.verticalCenter; source: "logo.png" }
+        Text { anchors.left: logo.right; anchors.leftMargin: 26; anchors.verticalCenter: logo.verticalCenter; text: "Files"; color: "#ffffff"; font.pixelSize: 36 }
     }
 
     Rectangle {
         id: page
         x: root.placeX; y: root.placeY
         width: root.placeWidth; height: root.placeHeight
-        color: "#181818"
+        color: "#000000"
         clip: true
+        Image { anchors.fill: parent; source: "pics/lines.png"; fillMode: Image.Tile; smooth: false }
 
         Item {
             id: head
@@ -269,7 +273,6 @@ Item {
                 width: visible ? 84 : 0
                 visible: root.path !== "" || root.view !== null
                 picture: "pics/back.png"
-                base: "#303030"
                 onTapped: root.back()
             }
             Column {
@@ -282,7 +285,7 @@ Item {
                     text: root.view ? root.size(root.view.bytes) + (root.view.date ? ", " + root.view.date : "")
                         : root.path === "" ? "The unit and USB"
                         : root.space !== "" && root.path === root.entry ? root.space + (root.into ? "" : ", view only") : root.path + (root.into || root.loading ? "" : ", view only")
-                    textFormat: Text.PlainText; elide: Text.ElideLeft; color: "#a0a0a0"; font.pixelSize: 22
+                    textFormat: Text.PlainText; elide: Text.ElideLeft; color: "#959595"; font.pixelSize: 22
                 }
             }
             Row {
@@ -293,13 +296,13 @@ Item {
                 Button {
                     objectName: "treeUsb"
                     visible: root.path === "" && !root.carry && root.pickedCount === 0
-                    width: 165; pixels: 23; label: "Tree to USB"; base: "#494039"
+                    width: 165; pixels: 23; label: "Tree to USB"
                     onTapped: root.toUsb("tree", [], false)
                 }
                 Button {
                     objectName: "copyRoot"
                     visible: root.path === "" && !root.carry && root.pickedCount === 0
-                    width: 148; pixels: 23; label: "Copy root"; base: "#96501f"
+                    width: 148; pixels: 23; label: "Copy root"
                     onTapped: root.toUsb("usb", ["\\"], true)
                 }
                 Button {
@@ -307,7 +310,7 @@ Item {
                     property bool currentFolder: root.view === null && root.pickedCount === 0
                     visible: !root.carry && (root.path !== "" || root.pickedCount > 0) && !/^UH[0-9]+$/i.test(root.volume(root.path))
                     live: !root.loading && (!currentFolder || root.error === "")
-                    width: currentFolder ? 230 : 210; base: "#96501f"
+                    width: currentFolder ? 230 : 210
                     label: !currentFolder ? "Copy to USB" : root.path === "\\" ? "Copy root" : "Folder to USB"
                     onTapped: {
                         if (currentFolder) root.toUsb("usb", [root.path], true);
@@ -315,26 +318,27 @@ Item {
                         else root.toUsb("usb", root.chosen(), root.path === "" || root.path === "\\");
                     }
                 }
-                Button { objectName: "turn"; width: 84; visible: root.view !== null && root.view.kind === "picture" && root.view.fits; picture: "pics/turn.png"; base: "#303030"; onTapped: root.turned = (root.turned + 90) % 360 }
-                Button { objectName: "newFolder"; width: 84; visible: root.into && !root.view && root.error === ""; live: !root.loading; picture: "pics/new.png"; base: "#303030"; onTapped: { root.loading = true; root.asked("folder\n" + root.path); } }
-                Button { objectName: "fullScreen"; width: 84; visible: !root.full; picture: "pics/full.png"; base: "#303030"; onTapped: root.wantsFullScreen() }
+                Button { objectName: "turn"; width: 84; visible: root.view !== null && root.view.kind === "picture" && root.view.fits; picture: "pics/turn.png"; onTapped: root.turned = (root.turned + 90) % 360 }
+                Button { objectName: "newFolder"; width: 84; visible: root.into && !root.view && root.error === ""; live: !root.loading; picture: "pics/new.png"; onTapped: { root.loading = true; root.asked("folder\n" + root.path); } }
+                Button { objectName: "fullScreen"; width: 84; visible: !root.full; picture: "pics/full.png"; onTapped: root.wantsFullScreen() }
             }
         }
 
         // the places
         ListView {
+            id: placeList
             objectName: "places"
             anchors.top: head.bottom; anchors.bottom: foot.top
             width: parent.width
             visible: root.path === "" && !root.view
             clip: true
             model: root.places
-            delegate: Rectangle {
-                width: ListView.view.width; height: 88
+            delegate: Image {
+                width: ListView.view.width; height: 88; smooth: false
                 id: placeLine
                 property bool selectable: !root.carry && modelData.kind !== "usb" && modelData.path !== "\\"
                 property bool on: root.pickedCount > 0 && root.picked["/" + modelData.path] === true
-                color: on ? "#4a2a10" : touch.pressed ? "#303030" : "#181818"
+                source: on ? "pics/row88_on.png" : touch.pressed ? "pics/row88_down.png" : "pics/row88.png"
                 Image { x: 24; anchors.verticalCenter: parent.verticalCenter; source: modelData.kind === "usb" ? "pics/usb.png" : modelData.kind === "own" ? "pics/own.png" : "pics/disk.png" }
                 Column {
                     x: 100; width: parent.width - x - 92; anchors.verticalCenter: parent.verticalCenter
@@ -342,10 +346,9 @@ Item {
                     Text {
                         width: parent.width; elide: Text.ElideRight
                         text: [modelData.note, modelData.size ? root.size(modelData.free) + " free of " + root.size(modelData.size) : ""].filter(function (s) { return s; }).join(", ")
-                        visible: text !== ""; color: "#a0a0a0"; font.pixelSize: 22
+                        visible: text !== ""; color: "#959595"; font.pixelSize: 22
                     }
                 }
-                Rectangle { anchors.bottom: parent.bottom; x: 100; width: parent.width - x; height: 1; color: "#303030" }
                 MouseArea {
                     id: touch; anchors.fill: parent
                     onClicked: {
@@ -358,13 +361,7 @@ Item {
                     anchors.right: parent.right; width: 88; height: parent.height
                     visible: placeLine.selectable
                     onClicked: root.pickPlace(modelData)
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 38; height: 38; radius: 19
-                        color: placeLine.on ? "#ff7800" : "transparent"
-                        border.width: 2; border.color: placeLine.on ? "#ff7800" : "#888888"
-                        Image { anchors.centerIn: parent; visible: placeLine.on; source: "pics/check.png" }
-                    }
+                    Tick { anchors.centerIn: parent; chosen: placeLine.on }
                 }
             }
         }
@@ -378,29 +375,21 @@ Item {
             visible: root.path !== "" && !root.view
             clip: true
             model: root.rows.length
-            delegate: Rectangle {
+            delegate: Image {
                 id: line
                 property var row: root.rows[index] || ["", 0, 0, "", 0]
                 property bool on: root.pickedCount > 0 && root.picked["/" + row[0]] === true
                 property bool pickable: root.pickable(row)
-                width: ListView.view.width; height: root.rowHeight
-                color: on ? "#4a2a10" : touch.pressed || root.made !== "" && row[0] === root.made ? "#303030" : "#181818"
-                Rectangle {
-                    x: 24; anchors.verticalCenter: parent.verticalCenter
-                    width: 36; height: 36; radius: 18
-                    visible: line.pickable
-                    color: line.on ? "#ff7800" : "transparent"
-                    border.width: 2; border.color: line.on ? "#ff7800" : "#707070"
-                    Image { anchors.centerIn: parent; visible: line.on; source: "pics/check.png" }
-                }
+                width: ListView.view.width; height: root.rowHeight; smooth: false
+                source: on ? "pics/row80_on.png" : touch.pressed || root.made !== "" && row[0] === root.made ? "pics/row80_down.png" : "pics/row80.png"
+                Tick { x: 24; anchors.verticalCenter: parent.verticalCenter; visible: line.pickable; chosen: line.on }
                 Image { x: 84; anchors.verticalCenter: parent.verticalCenter; source: line.row[1] ? "pics/folder.png" : "pics/file.png"; opacity: line.row[4] ? 0.5 : 1 }
                 Column {
-                    x: 150; width: parent.width - x - 20
+                    x: 150; width: parent.width - x - 28
                     anchors.verticalCenter: parent.verticalCenter
-                    Text { width: parent.width; text: line.row[0]; textFormat: Text.PlainText; elide: Text.ElideMiddle; color: line.row[4] ? "#a0a0a0" : "#ffffff"; font.pixelSize: 28 }
-                    Text { text: (line.row[1] ? "" : root.size(line.row[2]) + (line.row[3] ? ", " : "")) + line.row[3]; color: "#a0a0a0"; font.pixelSize: 20 }
+                    Text { width: parent.width; text: line.row[0]; textFormat: Text.PlainText; elide: Text.ElideMiddle; color: line.row[4] ? "#959595" : "#ffffff"; font.pixelSize: 28 }
+                    Text { text: (line.row[1] ? "" : root.size(line.row[2]) + (line.row[3] ? ", " : "")) + line.row[3]; color: "#959595"; font.pixelSize: 20 }
                 }
-                Rectangle { anchors.bottom: parent.bottom; x: 150; width: parent.width - x; height: 1; color: "#303030" }
                 MouseArea { id: touch; anchors.fill: parent; onClicked: root.tap(line.row) }
                 MouseArea { width: 80; height: parent.height; visible: line.pickable; onClicked: if (!root.loading) root.pick(line.row[0]) }
             }
@@ -409,14 +398,16 @@ Item {
                 visible: root.more
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 text: "There is more: only " + root.rows.length + " entries are read"
-                color: "#a0a0a0"; font.pixelSize: 24
+                color: "#959595"; font.pixelSize: 24
             }
         }
+        Bar { view: placeList }
+        Bar { view: list }
         Column {
             anchors.centerIn: list
             spacing: 24
             visible: root.path !== "" && !root.view && root.rows.length === 0
-            Text { objectName: "empty"; anchors.horizontalCenter: parent.horizontalCenter; text: root.loading ? "Reading..." : root.error !== "" ? root.error : "This folder is empty"; color: "#a0a0a0"; font.pixelSize: 28 }
+            Text { objectName: "empty"; anchors.horizontalCenter: parent.horizontalCenter; text: root.loading ? "Reading..." : root.error !== "" ? root.error : "This folder is empty"; color: "#959595"; font.pixelSize: 28 }
             Button { objectName: "again"; anchors.horizontalCenter: parent.horizontalCenter; width: 200; visible: root.error !== ""; label: "Try again"; onTapped: root.go(root.path) }
         }
 
@@ -444,13 +435,15 @@ Item {
                 source: here ? root.address(root.view.path) : ""
             }
             ListView {
+                id: lineList
                 objectName: "lines"
                 anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24
                 visible: root.lines.length > 0 && root.view !== null
                 model: root.lines.length
                 delegate: Text { width: ListView.view.width; text: root.lines[index] || " "; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: "#e0e0e0"; font.pixelSize: 24 }
-                footer: Text { height: 60; verticalAlignment: Text.AlignVCenter; visible: root.view !== null && root.view.cut === true; text: "Only the first 64 KB are shown"; color: "#a0a0a0"; font.pixelSize: 22 }
+                footer: Text { height: 60; verticalAlignment: Text.AlignVCenter; visible: root.view !== null && root.view.cut === true; text: "Only the first 64 KB are shown"; color: "#959595"; font.pixelSize: 22 }
             }
+            Bar { view: lineList; anchors.rightMargin: -20 }
             Text {
                 objectName: "noView"
                 anchors.centerIn: parent
@@ -460,7 +453,7 @@ Item {
                 text: !root.view ? "" : root.view.kind === "other" ? "This kind of file cannot be shown" : root.view.kind === "text" ? ""
                     : !root.view.fits ? "This picture is too large to show: " + root.view.w + " x " + root.view.h
                     : picture.status === Image.Error || picture.source == "" ? "This picture cannot be shown" : picture.status === Image.Loading ? "Reading..." : ""
-                color: "#a0a0a0"; font.pixelSize: 28
+                color: "#959595"; font.pixelSize: 28
             }
         }
 
@@ -472,7 +465,9 @@ Item {
             height: (root.pickedCount > 0 || root.carry !== null) && !root.view ? 92 : 0
             visible: height > 0
             clip: true
-            color: "#242424"
+            color: "#000000"
+            Image { anchors.fill: parent; source: "pics/lines.png"; fillMode: Image.Tile; smooth: false }
+            Rectangle { width: parent.width; height: 1; color: "#3d3d3d" }
             Text {
                 x: 24; anchors.verticalCenter: parent.verticalCenter
                 width: (root.carry ? putRow.x : pickRow.x) - x - 12
@@ -488,9 +483,9 @@ Item {
                 visible: root.carry === null
                 Button { objectName: "clearPlaces"; visible: root.path === ""; width: 132; label: "Clear"; onTapped: root.choose({}) }
                 Button { objectName: "all"; visible: root.path !== ""; live: !root.loading; width: root.more ? 118 : 90; label: root.more ? "Shown" : "All"; onTapped: root.pickAll() }
-                Button { objectName: "copy"; visible: root.path !== ""; live: !root.loading; width: 130; label: "Copy"; base: "#1f7f48"; onTapped: root.lift(false) }
-                Button { objectName: "move"; live: !root.loading; width: 130; visible: root.into; label: "Move"; base: "#1f7f48"; onTapped: root.lift(true) }
-                Button { objectName: "delete"; live: !root.loading; width: 130; visible: root.into; label: "Delete"; base: "#a83232"; onTapped: root.deleting = true }
+                Button { objectName: "copy"; visible: root.path !== ""; live: !root.loading; width: 130; label: "Copy"; onTapped: root.lift(false) }
+                Button { objectName: "move"; live: !root.loading; width: 130; visible: root.into; label: "Move"; onTapped: root.lift(true) }
+                Button { objectName: "delete"; live: !root.loading; width: 130; visible: root.into; label: "Delete"; danger: true; onTapped: root.deleting = true }
             }
             Row {
                 id: putRow
@@ -503,7 +498,6 @@ Item {
                     width: 190
                     live: root.path !== "" && root.into && !root.loading && root.carry !== null && !(root.carry.move && root.carry.from === root.path)
                     label: root.carry && root.carry.move ? "Move here" : "Copy here"
-                    base: "#1f7f48"
                     onTapped: root.put()
                 }
             }
@@ -512,9 +506,9 @@ Item {
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: foot.top; anchors.bottomMargin: 14
-            width: Math.min(toast.implicitWidth + 48, parent.width - 40); height: 60; radius: 30
+            width: Math.min(toast.implicitWidth + 48, parent.width - 40); height: 60
             visible: toast.text !== ""
-            color: "#505050"
+            color: "#262626"; border.width: 1; border.color: "#484848"
             Text { id: toast; objectName: "toast"; anchors.centerIn: parent; width: Math.min(implicitWidth, page.width - 88); elide: Text.ElideRight; textFormat: Text.PlainText; color: "#ffffff"; font.pixelSize: 24 }
         }
 
@@ -523,7 +517,7 @@ Item {
             title: root.pickedCount === 1 ? "Delete " + (Object.keys(root.picked)[0] || "").substring(1) + "?" : "Delete " + root.count(root.pickedCount, "item") + "?"
             body: "Folders go with all that is in them. This cannot be undone."
             Button { objectName: "keep"; label: "Keep"; onTapped: root.deleting = false }
-            Button { objectName: "sure"; label: "Delete"; base: "#a83232"; onTapped: { root.deleting = false; root.start("delete", root.chosen()); } }
+            Button { objectName: "sure"; label: "Delete"; danger: true; onTapped: { root.deleting = false; root.start("delete", root.chosen()); } }
         }
         Panel {
             objectName: "usbPicker"
@@ -540,7 +534,7 @@ Item {
                     : "\n" + (request.items.length === 1 ? request.items[0] : root.count(request.items.length, "item")) + " including all subfolders.") : ""
             Button { objectName: "usbCancel"; label: "Cancel"; onTapped: root.usbRequest = null }
             Button { objectName: "usbNext"; visible: root.sticks.length > 1; label: "Next USB"; width: 180; onTapped: root.usbIndex = (root.usbIndex + 1) % root.sticks.length }
-            Button { objectName: "usbSave"; label: root.usbRequest && root.usbRequest.what === "tree" ? "Save tree" : "Copy here"; width: 184; base: "#96501f"; onTapped: root.sendUsb() }
+            Button { objectName: "usbSave"; label: root.usbRequest && root.usbRequest.what === "tree" ? "Save tree" : "Copy here"; width: 184; onTapped: root.sendUsb() }
         }
         Panel {
             objectName: "job"

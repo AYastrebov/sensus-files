@@ -2,6 +2,14 @@
 
 Each version says what it was tried on: a car with its IHU version, or the simulator only.
 
+## 0.1.4-beta, 2026-12-30
+
+No car has run this version: tried on a PC only, in a simulator and in an emulation of the head unit.
+
+- A new look, made after the unit's own screens: black with fine lines, shaded rows and buttons, white line drawings, and blue for what is chosen. **Delete** is still red. Where things are and what they do is the same.
+- A new icon: a white line drawing, as the unit's own.
+- Long lists show how far they are scrolled.
+
 ## 0.1.3-beta, 2026-12-30
 
 No car has run this version: tried on a PC only, in a simulator and in an emulation of the head unit.

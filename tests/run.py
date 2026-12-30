@@ -81,6 +81,17 @@ def logic():
     return []
 
 
+def words():
+    """The unit's Qt 5.1 does not load a page that has one of JavaScript's old reserved words as a name; the PC's Qt does"""
+    old = 'abstract boolean byte char class double enum export extends final float goto implements int interface long native package private protected public short static super synchronized throws transient volatile'
+    bad = []
+    for f in sorted((APP / 'qml').glob('*.qml')):
+        text = re.sub(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?\*/', lambda m: '\n' * m[0].count('\n'), f.read_text(), flags=re.S)
+        text = re.sub(r'\bproperty\s+(double|int)\b|(?<=\.)\w+', '', text)      # a type, and what comes after a dot
+        bad += [f'{f.name}:{text[:m.start()].count(chr(10)) + 1}: {m[0]}' for m in re.finditer(rf'\b({"|".join(old.split())})\b', text)]
+    return bad
+
+
 def page():
     """main.qml in the PC's Qt, and behind it the ARM program with a folder of this computer as the unit's disks"""
     from PySide6.QtCore import QObject, QPoint, Qt, QUrl, qInstallMessageHandler
@@ -364,7 +375,7 @@ def page():
     return bad + [s for s in said if 'Error decoding' not in s and 'libpng' not in s]
 
 
-PARTS = {**{n: lambda n=n: scene(n) for n in SCENES}, 'logic': logic, 'loop': lambda: ihu_loop.check(pkg, out / 'loop'),
+PARTS = {**{n: lambda n=n: scene(n) for n in SCENES}, 'logic': logic, 'words': words, 'loop': lambda: ihu_loop.check(pkg, out / 'loop'),
          'trouble': lambda: ihu_trouble.check(pkg, out / 'trouble'), 'logs': lambda: ihu_logs.check(pkg, out / 'logs'), 'page': page}
 names = sys.argv[3:] or list(PARTS)
 shutil.rmtree(out, ignore_errors=True)
