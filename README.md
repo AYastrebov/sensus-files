@@ -19,7 +19,7 @@ A file manager for Volvo Sensus head units (IHU). **It has run in one car, an IH
 |---|---|---|
 | ![Copy to USB](images/files-usb.png) | ![Copy root](images/files-root.png) | ![Tree saved](images/files-inventory.png) |
 
-All from the PC simulator, with made-up files.
+The first row is from the unit's own system in an emulator, the others are from the PC simulator. The files are made up.
 
 - Shows USB sticks and the folders of the unit, with sizes, dates and free space.
 - Shows pictures (JPEG and PNG) and the first 64 KB of texts. GIF and BMP are left out: the unit's old Qt reads them with code that has known faults.
@@ -75,7 +75,7 @@ On Linux, with clang, lld, llvm, make, rustup, Python 3 and uv. The view program
 ```sh
 git clone --recursive https://github.com/AYastrebov/sensus-files
 make                               # build/pkg, the package
-make test                          # 12 PASS lines, about a minute; ONLY="page logic" for some
+make test                          # 13 PASS lines, about a minute; ONLY="page logic" for some
 make dist                          # the package as a zip
 ```
 
