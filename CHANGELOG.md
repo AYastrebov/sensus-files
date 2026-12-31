@@ -2,6 +2,11 @@
 
 Each version says what it was tried on: a car with its IHU version, or the simulator only.
 
+## 0.1.5, 2026-12-31
+
+The same program as 0.1.5-beta with a new version number, made stable by the maintainer's decision. **No report from a car yet names a version after 0.1.2-beta**, which ran in one, an IHU 3.2.
+New since 0.1.2: the look and the icon after the unit's own screens, the protection against skipped instructions, and the shared part that talks to the unit. 0.1.2 stays in the store to go back to.
+
 ## 0.1.5-beta, 2026-12-30
 
 No car has run this version: tried on a PC only, in a simulator and in an emulation of the head unit.

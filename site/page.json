@@ -27,6 +27,6 @@
     {"image": "images/files-root.png", "alt": "The question before everything is copied to a stick, with a warning about private data", "caption": "It asks before a copy of everything"},
     {"image": "images/files-tile.png", "alt": "The open tile on the home screen with the places", "caption": "The open tile"}
   ],
-  "car": {"3.2": "0.1.2-beta ran in one car; 0.1.2 differs only in a line of its log. 0.1.3-beta to 0.1.5-beta: no report yet", "3.0 and 3.1": "No report yet"},
+  "car": {"3.2": "0.1.2-beta ran in one car; 0.1.2 differs only in a line of its log. 0.1.3-beta to 0.1.5: no report yet", "3.0 and 3.1": "No report yet"},
   "licence": "MIT"
 }
