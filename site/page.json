@@ -1,8 +1,13 @@
 {
-  "tint": "#7fabc9", "ink": "#0f1c26", "accent": "#2f6690",
+  "tint": "#7fabc9",
+  "ink": "#0f1c26",
+  "accent": "#2f6690",
   "headline": "A file manager for your Volvo's Sensus screen",
   "lead": "See what is on a USB stick and on the head unit, look at pictures and texts, and copy between them. It changes only USB sticks and its own folder.",
-  "hero": {"image": "images/files-places.png", "alt": "Places: a USB stick, My files and the unit's volumes, each with its free space"},
+  "hero": {
+    "image": "images/files-places.png",
+    "alt": "Places: a USB stick, My files and the unit's volumes, each with its free space, between the unit's clock and its climate bar"
+  },
   "does": [
     "Shows USB sticks and the folders of the unit, with sizes, dates and free space.",
     "Shows pictures (JPEG and PNG) and the first 64 KB of texts.",
@@ -20,13 +25,26 @@
     "It does not go online. Its log has numbers only, never the name of a file."
   ],
   "shots": [
-    {"image": "images/files-stick.png", "alt": "Folders and files on a USB stick, with sizes and dates", "caption": "A USB stick"},
-    {"image": "images/files-chosen.png", "alt": "Two rows chosen, with buttons to copy, move and delete", "caption": "Copy, move, delete"},
-    {"image": "images/files-picture.png", "alt": "A photo shown in full screen", "caption": "A picture"},
-    {"image": "images/files-usb.png", "alt": "A folder of the unit with two rows chosen and the button Copy to USB", "caption": "From the unit to a stick"},
-    {"image": "images/files-root.png", "alt": "The question before everything is copied to a stick, with a warning about private data", "caption": "It asks before a copy of everything"},
-    {"image": "images/files-tile.png", "alt": "The open tile on the home screen with the places", "caption": "The open tile"}
+    {
+      "image": "images/files-stick.png",
+      "alt": "Folders and files on a USB stick, with sizes and dates",
+      "caption": "A USB stick"
+    },
+    {
+      "image": "images/files-folder.png",
+      "alt": "A folder with eight photos",
+      "caption": "A folder"
+    },
+    {
+      "image": "images/files-chosen.png",
+      "alt": "Three rows chosen, with buttons to copy, move and delete",
+      "caption": "Copy, move, delete"
+    }
   ],
-  "car": {"3.2": "0.1.2-beta ran in one car; 0.1.2 differs only in a line of its log. 0.1.3-beta to 0.1.5: no report yet", "3.0 and 3.1": "No report yet"},
-  "licence": "MIT"
+  "car": {
+    "3.2": "0.1.2-beta ran in one car; 0.1.2 differs only in a line of its log. 0.1.3-beta to 0.1.5: no report yet",
+    "3.0 and 3.1": "No report yet"
+  },
+  "licence": "MIT",
+  "shots_note": "The unit's own system runs there, so its clock and climate bar are around the app."
 }
